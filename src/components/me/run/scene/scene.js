@@ -3838,7 +3838,17 @@ export async function createGreenMile(canvas, A, opt = {}) {
   // ---- people
   const loader = new GLTFLoader(),
     clips = {};
-  ["run", "idle", "walk"].forEach((n) => {
+  [
+    "run",
+    "idle",
+    "w_run1",
+    "w_run2",
+    "w_stretch",
+    "m_run1",
+    "m_run2",
+    "m_walk1",
+    "m_walk2",
+  ].forEach((n) => {
     const c = T.AnimationClip.parse(
       JSON.parse(new TextDecoder().decode(bytes(A[n + ".json"]))),
     );
@@ -3924,32 +3934,202 @@ export async function createGreenMile(canvas, A, opt = {}) {
     aIdle = mix.clipAction(clips.idle);
   aRun.play();
   aIdle.play();
-  const base = {};
-  for (const k of ["m1", "m9", "m10", "f12", "f8"])
-    base[k] = await body(k, {
-      b: tex[k + "_b"],
-      h: tex[k + "_h"],
-      o: tex[k + "_o"],
+  // The crowd: two Rocketbox sports bodies, a woman and a man, each with three Asian heads, and a kit painted by the shader from the rest pose.
+  // Each look has its own hair, cut and way of moving; colours, height and pace change from person to person.
+  const KIT = `uniform vec3 uTop,uBot,uShoe;uniform vec4 uCut;uniform float uSkinL;varying vec3 vKit;
+float kS(float e,float x){float w=max(fwidth(x),.05);return smoothstep(e-w,e+w,x);}
+vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
+  vec2 q=vec2(ax,z)-vec2(17.2,138.),d=normalize(vec2(18.7,-17.));float t=dot(q,d)/25.4,off=length(q-d*dot(q,d));
+  float arm=max(step(.02,t)*step(off,7.5),step(26.,ax));
+  float L=dot(c,vec3(.3,.59,.11)),k=clamp(L/uSkinL,.55,1.3);
+  float top=0.,st=uCut.x;
+  if(st>2.5){float nh=pow(ax/7.5,2.)+pow((z-146.)/mix(3.6,6.5,fr),2.);top=(1.-arm)*kS(94.,z)*kS(1.,nh)+arm*(1.-kS(.42,t))*step(.02,t);}
+  else if(st>1.5){float nh=pow(ax/9.,2.)+pow((z-147.)/mix(9.,13.,fr),2.);top=(1.-arm)*kS(94.,z)*kS(1.,nh)*(1.-kS(130.,z)*kS(11.5,ax));}
+  else{float band=kS(96.,z)*(1.-kS(130.,z));float nf=pow(ax/8.5,2.)+pow((z-147.)/19.,2.),cx=mix(3.,10.,smoothstep(126.,143.,z));
+    float up=mix(1.-kS(2.3,abs(ax-cx))+(1.-kS(3.4,ax))*(1.-kS(134.,z)),kS(1.,nf)*(1.-kS(10.5,ax)),fr);top=(1.-arm)*max(band,kS(130.,z)*clamp(up,0.,1.));}
+  float bot=(1.-arm)*(1.-kS(99.,z))*kS(uCut.y,z),wb=bot*kS(96.,z),hem=bot*(1.-kS(uCut.y+1.,z));
+  float shoe=(1.-arm)*(1.-kS(8.5,z)),sole=shoe*(1.-kS(1.8,z)),sock=(1.-arm)*uCut.z*kS(8.5,z)*(1.-kS(11.5,z));
+  float stripe=uCut.w*bot*(1.-kS(1.1,abs(ax-mix(15.5,13.,smoothstep(70.,99.,z)))))*step(uCut.y+2.,z);
+  vec3 o=c;
+  o=mix(o,uBot*k*(1.-.25*wb-.2*hem),bot);o=mix(o,vec3(.92)*k,stripe);
+  float over=st>1.5?kS(94.,z):1.;o=mix(o,uTop*k*(st<1.5?1.-.3*kS(116.5,z)*(1.-kS(118.6,z)):1.),top*max(over,1.-bot));
+  o=mix(o,vec3(.9)*k,sock);o=mix(o,mix(uShoe*k*.95,vec3(.86),sole),shoe);return o;}`;
+  // top: 1 sports bra down to the waist, 2 tank, 3 tee. hem: height of the leg opening in cm (74 shorts, 30 three-quarter, 11 full length)
+  // s: which body (w women, m men); n: which of its three heads; many: how many people wear the look
+  const LOOKS = [
+    {
+      s: "w",
+      n: 1,
+      many: 2,
+      top: 1,
+      hem: 74,
+      socks: 1,
+      stripe: 1,
+      go: ["w_run1", "w_run2"],
+    },
+    {
+      s: "w",
+      n: 2,
+      many: 2,
+      top: 1,
+      hem: 11,
+      socks: 0,
+      stripe: 0,
+      go: ["w_run2", "w_run1"],
+    },
+    {
+      s: "w",
+      n: 3,
+      many: 2,
+      top: 2,
+      hem: 30,
+      socks: 1,
+      stripe: 0,
+      go: ["w_stretch"],
+    },
+    {
+      s: "m",
+      n: 1,
+      many: 3,
+      top: 2,
+      hem: 70,
+      socks: 1,
+      stripe: 1,
+      go: ["m_run1", "m_run2"],
+    },
+    {
+      s: "m",
+      n: 2,
+      many: 2,
+      top: 3,
+      hem: 70,
+      socks: 1,
+      stripe: 0,
+      go: ["m_run2", "m_run1"],
+    },
+    {
+      s: "m",
+      n: 3,
+      many: 2,
+      top: 3,
+      hem: 11,
+      socks: 0,
+      stripe: 1,
+      go: ["m_run1", "m_run2"],
+    },
+    {
+      s: "m",
+      n: 2,
+      many: 2,
+      top: 3,
+      hem: 11,
+      socks: 0,
+      stripe: 0,
+      go: ["m_walk1", "m_walk2"],
+    },
+  ];
+  const TOPS = [
+      0xe8336b, 0x2aa6a0, 0xf4f1ea, 0x8fb8de, 0xc9a2e6, 0xff8a3d, 0x1f2430,
+      0xf2c94c, 0x7bc67e, 0x3b5bdb,
+    ],
+    BOTS = [
+      0x1d2128, 0x24262c, 0x2b4a7a, 0x3a3d45, 0x4a3b5c, 0x5b6470, 0x1e3a34,
+    ],
+    SHOES = [
+      0xf2f2f2, 0xff7a3d, 0x3b82f6, 0xe9e9e9, 0x111111, 0xd6f74a, 0xf06292,
+    ];
+  // each body's mean skin brightness, so a kit keeps its colour on any skin; and its height in metres
+  const SETS = {
+    w: { glb: "women.glb", skin: 0.4516, tall: 1.68 },
+    m: { glb: "men.glb", skin: 0.3673, tall: 1.78 },
+  };
+  for (const [k, S] of Object.entries(SETS)) {
+    S.g = (await loader.parseAsync(bytes(A[S.glb]).buffer, "")).scene;
+    S.h = new T.Box3().setFromObject(S.g).getSize(new T.Vector3()).y;
+    S.key = "kit" + k;
+  }
+  const looks = LOOKS.map((L) => {
+    const g = cloneRig(SETS[L.s].g),
+      drop = [];
+    g.traverse((o) => {
+      if (o.isMesh && /\d$/.test(o.name) && +o.name.slice(-1) !== L.n)
+        drop.push(o);
     });
-  const crowd = [],
-    kinds = Object.keys(base);
-  const PEOPLE = 22,
-    AHEAD = 110,
+    drop.forEach((o) => o.removeFromParent());
+    return g;
+  });
+  const dress = (g, L) => {
+    const S = SETS[L.s],
+      // men carry their kit coordinates in _kit: their vertices placed on the women's bones
+      kit = {
+        key: S.key,
+        vhead:
+          (L.s === "m" ? "attribute vec3 _kit;" : "") + "varying vec3 vKit;",
+        vbegin: L.s === "m" ? "vKit=_kit;" : "vKit=position;",
+        fhead: KIT,
+        color: "diffuseColor.rgb=kit(diffuseColor.rgb);",
+        uniforms: {
+          uTop: { value: new T.Color(pick(TOPS)) },
+          uBot: { value: new T.Color(pick(BOTS)) },
+          uShoe: { value: new T.Color(pick(SHOES)) },
+          uCut: { value: new T.Vector4(L.top, L.hem, L.socks, L.stripe) },
+          uSkinL: { value: S.skin },
+        },
+      };
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      o.castShadow = o.receiveShadow = true;
+      o.material = /body/.test(o.name)
+        ? std({ map: tex[L.s + "_body"], roughness: 0.72 }, kit)
+        : /neck/.test(o.name)
+          ? std({ map: tex[L.s + "_neck"], roughness: 0.72 }, kit)
+          : /head/.test(o.name)
+            ? std({ map: tex[L.s + "_h" + L.n], roughness: 0.6 })
+            : std({
+                map: tex[L.s + "_o" + L.n],
+                alphaTest: 0.6,
+                side: T.DoubleSide,
+                roughness: 0.8,
+              });
+    });
+  };
+  const crowd = [];
+  const AHEAD = 110,
     BACK = 40;
+  // everyone in a random order where no two neighbours share a look, the first and last included: the crowd goes round in a loop
+  const deck = LOOKS.flatMap((L, i) => Array(L.many).fill(i)),
+    PEOPLE = deck.length;
+  let order = deck;
+  for (let tries = 0; tries < 400; tries++) {
+    order = deck
+      .map((v) => [R(), v])
+      .sort((a, b) => a[0] - b[0])
+      .map((p) => p[1]);
+    if (order.every((v, i) => v !== order[(i + 1) % PEOPLE])) break;
+  }
   for (let i = 0; i < PEOPLE; i++) {
-    const kind = i % 6 === 4 ? "idle" : i % 5 < 2 ? "run" : "walk",
-      who = kind === "run" ? ["m1", "f12", "m10"][i % 3] : kinds[(i * 3) % 5],
-      g = cloneRig(base[who]),
-      m = new T.AnimationMixer(g),
-      a = m.clipAction(clips[kind]);
+    const L = LOOKS[order[i]],
+      clip = pick(L.go),
+      kind = /run/.test(clip) ? "run" : /walk/.test(clip) ? "walk" : "idle",
+      g = new T.Group(),
+      body = cloneRig(looks[order[i]]),
+      S = SETS[L.s];
+    dress(body, L);
+    body.scale.setScalar((S.tall / S.h) * rr(0.92, 1));
+    g.add(body);
+    const v =
+        kind === "run" ? rr(2.4, 3.1) : kind === "walk" ? rr(1.2, 1.4) : 0,
+      m = new T.AnimationMixer(body),
+      a = m.clipAction(clips[clip]);
+    a.timeScale = v ? v / (kind === "run" ? 2.75 : 1.3) : rr(0.9, 1.1);
     a.play();
-    a.time = R() * 2;
+    a.time = R() * a.getClip().duration;
     const dir = i % 3 ? 1 : -1;
-    g.scale.multiplyScalar(rr(0.9, 0.97));
     g.visible = false;
     g.rotation.order = "YXZ";
     scene.add(g);
-    const side = i % 12 === 4 ? -1 : 1,
+    const side = i % 8 === 4 ? -1 : 1,
       lane = dir > 0 ? rr(0.95, 1.6) : rr(-1.95, -1.65);
     crowd.push({
       g,
@@ -3962,7 +4142,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
       side,
       slip: 0,
       dir,
-      v: kind === "run" ? rr(2.4, 3.1) : kind === "walk" ? rr(1.2, 1.4) : 0,
+      v,
       turn: rr(0.7, 1.7),
       yaw: null,
     });

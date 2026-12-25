@@ -16,32 +16,6 @@ const FILES: Record<string, URL> = {
     "../../../../assets/bangkok-run/cor_n.jpg",
     import.meta.url,
   ),
-  "f12.glb": new URL("../../../../assets/bangkok-run/f12.glb", import.meta.url),
-  "f12_b.jpg": new URL(
-    "../../../../assets/bangkok-run/f12_b.jpg",
-    import.meta.url,
-  ),
-  "f12_h.jpg": new URL(
-    "../../../../assets/bangkok-run/f12_h.jpg",
-    import.meta.url,
-  ),
-  "f12_o.png": new URL(
-    "../../../../assets/bangkok-run/f12_o.png",
-    import.meta.url,
-  ),
-  "f8.glb": new URL("../../../../assets/bangkok-run/f8.glb", import.meta.url),
-  "f8_b.jpg": new URL(
-    "../../../../assets/bangkok-run/f8_b.jpg",
-    import.meta.url,
-  ),
-  "f8_h.jpg": new URL(
-    "../../../../assets/bangkok-run/f8_h.jpg",
-    import.meta.url,
-  ),
-  "f8_o.png": new URL(
-    "../../../../assets/bangkok-run/f8_o.png",
-    import.meta.url,
-  ),
   "gra_d.jpg": new URL(
     "../../../../assets/bangkok-run/gra_d.jpg",
     import.meta.url,
@@ -54,45 +28,55 @@ const FILES: Record<string, URL> = {
     "../../../../assets/bangkok-run/idle.json",
     import.meta.url,
   ),
-  "m1.glb": new URL("../../../../assets/bangkok-run/m1.glb", import.meta.url),
-  "m10.glb": new URL("../../../../assets/bangkok-run/m10.glb", import.meta.url),
-  "m10_b.jpg": new URL(
-    "../../../../assets/bangkok-run/m10_b.jpg",
+  "m_body.jpg": new URL(
+    "../../../../assets/bangkok-run/m_body.jpg",
     import.meta.url,
   ),
-  "m10_h.jpg": new URL(
-    "../../../../assets/bangkok-run/m10_h.jpg",
+  "m_neck.jpg": new URL(
+    "../../../../assets/bangkok-run/m_neck.jpg",
     import.meta.url,
   ),
-  "m10_o.png": new URL(
-    "../../../../assets/bangkok-run/m10_o.png",
+  "m_h1.jpg": new URL(
+    "../../../../assets/bangkok-run/m_h1.jpg",
     import.meta.url,
   ),
-  "m1_b.jpg": new URL(
-    "../../../../assets/bangkok-run/m1_b.jpg",
+  "m_h2.jpg": new URL(
+    "../../../../assets/bangkok-run/m_h2.jpg",
     import.meta.url,
   ),
-  "m1_h.jpg": new URL(
-    "../../../../assets/bangkok-run/m1_h.jpg",
+  "m_h3.jpg": new URL(
+    "../../../../assets/bangkok-run/m_h3.jpg",
     import.meta.url,
   ),
-  "m1_o.png": new URL(
-    "../../../../assets/bangkok-run/m1_o.png",
+  "m_o1.png": new URL(
+    "../../../../assets/bangkok-run/m_o1.png",
     import.meta.url,
   ),
-  "m9.glb": new URL("../../../../assets/bangkok-run/m9.glb", import.meta.url),
-  "m9_b.jpg": new URL(
-    "../../../../assets/bangkok-run/m9_b.jpg",
+  "m_o2.png": new URL(
+    "../../../../assets/bangkok-run/m_o2.png",
     import.meta.url,
   ),
-  "m9_h.jpg": new URL(
-    "../../../../assets/bangkok-run/m9_h.jpg",
+  "m_o3.png": new URL(
+    "../../../../assets/bangkok-run/m_o3.png",
     import.meta.url,
   ),
-  "m9_o.png": new URL(
-    "../../../../assets/bangkok-run/m9_o.png",
+  "m_run1.json": new URL(
+    "../../../../assets/bangkok-run/m_run1.json",
     import.meta.url,
   ),
+  "m_run2.json": new URL(
+    "../../../../assets/bangkok-run/m_run2.json",
+    import.meta.url,
+  ),
+  "m_walk1.json": new URL(
+    "../../../../assets/bangkok-run/m_walk1.json",
+    import.meta.url,
+  ),
+  "m_walk2.json": new URL(
+    "../../../../assets/bangkok-run/m_walk2.json",
+    import.meta.url,
+  ),
+  "men.glb": new URL("../../../../assets/bangkok-run/men.glb", import.meta.url),
   "pav_d.jpg": new URL(
     "../../../../assets/bangkok-run/pav_d.jpg",
     import.meta.url,
@@ -182,8 +166,52 @@ const FILES: Record<string, URL> = {
     "../../../../assets/bangkok-run/tra_n.jpg",
     import.meta.url,
   ),
-  "walk.json": new URL(
-    "../../../../assets/bangkok-run/walk.json",
+  "w_body.jpg": new URL(
+    "../../../../assets/bangkok-run/w_body.jpg",
+    import.meta.url,
+  ),
+  "w_neck.jpg": new URL(
+    "../../../../assets/bangkok-run/w_neck.jpg",
+    import.meta.url,
+  ),
+  "w_h1.jpg": new URL(
+    "../../../../assets/bangkok-run/w_h1.jpg",
+    import.meta.url,
+  ),
+  "w_h2.jpg": new URL(
+    "../../../../assets/bangkok-run/w_h2.jpg",
+    import.meta.url,
+  ),
+  "w_h3.jpg": new URL(
+    "../../../../assets/bangkok-run/w_h3.jpg",
+    import.meta.url,
+  ),
+  "w_o1.png": new URL(
+    "../../../../assets/bangkok-run/w_o1.png",
+    import.meta.url,
+  ),
+  "w_o2.png": new URL(
+    "../../../../assets/bangkok-run/w_o2.png",
+    import.meta.url,
+  ),
+  "w_o3.png": new URL(
+    "../../../../assets/bangkok-run/w_o3.png",
+    import.meta.url,
+  ),
+  "w_run1.json": new URL(
+    "../../../../assets/bangkok-run/w_run1.json",
+    import.meta.url,
+  ),
+  "w_run2.json": new URL(
+    "../../../../assets/bangkok-run/w_run2.json",
+    import.meta.url,
+  ),
+  "w_stretch.json": new URL(
+    "../../../../assets/bangkok-run/w_stretch.json",
+    import.meta.url,
+  ),
+  "women.glb": new URL(
+    "../../../../assets/bangkok-run/women.glb",
     import.meta.url,
   ),
   "wide.json": new URL(
