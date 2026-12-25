@@ -122,6 +122,41 @@ async function texture(b64, name, srgb, repeat) {
   return t;
 }
 
+/** Glow that stays in `texture` for the last pass to add. Blending it into the picture cost a second multisample resolve. */
+class GlowPass extends UnrealBloomPass {
+  get texture() {
+    return this.renderTargetsHorizontal[0].texture;
+  }
+  render(renderer, _, read) {
+    const draw = (material, target) => {
+      this._fsQuad.material = material;
+      renderer.setRenderTarget(target);
+      this._fsQuad.render(renderer);
+    };
+    this.highPassUniforms.tDiffuse.value = read.texture;
+    this.highPassUniforms.luminosityThreshold.value = this.threshold;
+    draw(this.materialHighPassFilter, this.renderTargetBright);
+    let from = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) {
+      const blur = this.separableBlurMaterials[i],
+        across = this.renderTargetsHorizontal[i],
+        down = this.renderTargetsVertical[i];
+      blur.uniforms.colorTexture.value = from.texture;
+      blur.uniforms.direction.value = UnrealBloomPass.BlurDirectionX;
+      draw(blur, across);
+      blur.uniforms.colorTexture.value = across.texture;
+      blur.uniforms.direction.value = UnrealBloomPass.BlurDirectionY;
+      draw(blur, down);
+      from = down;
+    }
+    const mix = this.compositeMaterial.uniforms;
+    mix.bloomStrength.value = this.strength;
+    mix.bloomRadius.value = this.radius;
+    mix.bloomTintColors.value = this.bloomTintColors;
+    draw(this.compositeMaterial, this.renderTargetsHorizontal[0]);
+  }
+}
+
 export async function createGreenMile(canvas, A, opt = {}) {
   const tick = (p) => {
     opt.onProgress?.(p);
@@ -1762,7 +1797,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     );
   [-1, 1].forEach((q) => {
     for (let row = 0; row < 3; row++)
-      for (let s = -36 + row * 5; s < 148; ) {
+      for (let s = -36 + row * 5; s < 148;) {
         const w = rr(7, 13),
           dp = rr(7, 10),
           c = s + w / 2,
@@ -3973,12 +4008,12 @@ export async function createGreenMile(canvas, A, opt = {}) {
     renderer,
     new T.WebGLRenderTarget(8, 8, {
       type: T.HalfFloatType,
-      samples: 4,
+      samples: 2,
       depthTexture: new T.DepthTexture(8, 8),
     }),
   );
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new T.Vector2(8, 8), 0.3, 0.7, 0.98);
+  const bloom = new GlowPass(new T.Vector2(8, 8), 0.3, 0.7, 0.98);
   composer.addPass(bloom);
   const grade = new ShaderPass({
     uniforms: {
@@ -3989,14 +4024,16 @@ export async function createGreenMile(canvas, A, opt = {}) {
       uN: { value: 0 },
       uC: { value: new T.Vector2(0.5, 0.52) },
       tAO: { value: null },
+      tGlow: { value: null },
     },
     vertexShader:
       "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
-    fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float uT,uBlur,uExp,uN;uniform vec2 uC;uniform sampler2D tAO;
+    fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float uT,uBlur,uExp,uN;uniform vec2 uC;uniform sampler2D tAO,tGlow;
     vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-    void main(){vec2 d=v-uC;float r=length(d);vec3 c=vec3(0.);float j=h(v*977.+uT);for(int i=0;i<9;i++){float t=(float(i)+j)/9.;vec2 q=v-d*t*uBlur*smoothstep(.12,.75,r);vec2 ca=d*r*.002;c+=vec3(texture2D(tDiffuse,q+ca).r,texture2D(tDiffuse,q).g,texture2D(tDiffuse,q-ca).b);}c/=9.;c*=mix(1.,texture2D(tAO,v).r,.9);
+    void main(){vec2 d=v-uC;float r=length(d);vec3 c=vec3(0.);float j=h(v*977.+uT);int n=uBlur*smoothstep(.12,.75,r)<.002?1:9;for(int i=0;i<n;i++){float t=(float(i)+j)/9.;vec2 q=v-d*t*uBlur*smoothstep(.12,.75,r);vec2 ca=d*r*.002;c+=vec3(texture2D(tDiffuse,q+ca).r,texture2D(tDiffuse,q).g,texture2D(tDiffuse,q-ca).b);}c/=float(n);c+=texture2D(tGlow,v).rgb;c*=mix(1.,texture2D(tAO,v).r,.9);
       c*=uExp;c*=1.-mix(.24,.4,uN)*smoothstep(.35,.95,r);c=aces(c);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(c,smoothstep(0.,1.,c),mix(.16,.0,uN));c=mix(c,c*mix(vec3(.97,1.,1.05),vec3(.93,1.,1.08),uN),(1.-l)*.5);c=mix(vec3(l),c,mix(.97,1.02,uN));c+=(h(v*vec2(1613.,997.)+fract(uT)*7.)-.5)*mix(.007,.008,uN);c=mix(c*12.92,1.055*pow(max(c,0.),vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,1.);}`,
   });
+  grade.uniforms.tGlow.value = bloom.texture; // ShaderPass copies its uniforms and drops render textures
   composer.addPass(grade);
   const aoA = new T.WebGLRenderTarget(8, 8, { depthBuffer: false }),
     aoB = aoA.clone(),
@@ -4223,6 +4260,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
   const swing = (from, to, k) =>
     from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
   const near = [];
+  let turns = 0;
   function people(s, v, dt, still, wide) {
     near.length = 0;
     crowd.forEach((k) => {
@@ -4305,7 +4343,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
         if (p.k.v) p.k.lat += push * (o.k.v ? 0.5 : 1);
       }
     });
-    crowd.forEach((k) => {
+    turns++;
+    crowd.forEach((k, n) => {
       if (!k.on) return;
       const [lo, hi] = room(k.q);
       if (k.v) k.lat = clamp(k.lat, lo, hi);
@@ -4327,8 +4366,20 @@ export async function createGreenMile(canvas, A, opt = {}) {
       k.yaw =
         k.yaw === null || still ? to : swing(k.yaw, to, 1 - Math.exp(-dt * 6));
       k.g.rotation.set(0, k.yaw, 0);
-      if (!still) k.m.update(dt);
-      else if (!k.once) {
+      // far from the camera: no shadow, and a new pose every other frame
+      const far = Math.abs(k.q - s) > 30;
+      if (far !== k.far) {
+        k.far = far;
+        k.casts ||= k.g.getObjectsByProperty("castShadow", true);
+        k.casts.forEach((o) => (o.castShadow = !far));
+      }
+      k.owed = (k.owed || 0) + dt;
+      if (!still) {
+        if (!far || (n + turns) % 2 === 0) {
+          k.m.update(k.owed);
+          k.owed = 0;
+        }
+      } else if (!k.once) {
         k.once = 1;
         k.m.update(0.3);
       }
@@ -4470,7 +4521,13 @@ export async function createGreenMile(canvas, A, opt = {}) {
     if (!opt.ratio && !still) {
       frames++;
       if (frames > 30) slow = slow * 0.95 + dt * 0.05;
-      if (frames > 90 && slow > 0.0202 && ratio > 0.7) {
+      // Changing size stalls for a moment, so wait until the runner stands still unless it is really slow
+      if (
+        frames > 90 &&
+        slow > 0.0202 &&
+        ratio > 0.7 &&
+        (spd < 0.3 || slow > 0.025)
+      ) {
         ratio = Math.max(0.7, ratio * 0.82);
         CW = 0;
         frames = 0;
@@ -4478,7 +4535,64 @@ export async function createGreenMile(canvas, A, opt = {}) {
       }
     }
   }
+  /** Draw the whole route once, tiny and unseen, so no shader compiles and no picture uploads in the middle of the run. */
+  async function rehearse() {
+    const keep = crowd.map(({ q, lat, lane, dir, side }) => ({
+      q,
+      lat,
+      lane,
+      dir,
+      side,
+    }));
+    const full = ratio;
+    ratio = 0.2;
+    CW = 0;
+    // every 40 m, and the one short stretch with a shader of its own
+    const spots = [348];
+    for (let s = 0; s <= END; s += 40) spots.push(s);
+    for (const [i, s] of spots.entries()) {
+      for (const yaw of [0, Math.PI])
+        frame(s, 0, 0.016, true, { yaw, pitch: 0 });
+      await tick(0.88 + (0.1 * i) / spots.length);
+    }
+    ratio = full;
+    CW = 0;
+    crowd.forEach((k, i) => Object.assign(k, keep[i], { yaw: null }));
+  }
+  /** Pick the sharpest picture this computer can draw in time, before anyone sees it. */
+  function fit() {
+    const gl = renderer.getContext(),
+      px = new Uint8Array(4);
+    const cost = (r) => {
+      ratio = r;
+      CW = 0;
+      const ms = [];
+      for (let i = 0; i < 7; i++) {
+        const t = performance.now();
+        frame(8, 0, 0, true);
+        renderer.setRenderTarget(null);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // waits for the GPU
+        if (i > 1) ms.push(performance.now() - t);
+      }
+      return ms.sort((a, b) => a - b)[2];
+    };
+    const top = ratio;
+    if (top <= 1) return;
+    const budget = 13,
+      most = cost(top);
+    if (most > budget) {
+      const least = cost(1); // time grows with the number of pixels, ratio squared
+      const k = clamp((budget - least) / Math.max(most - least, 0.1), 0, 1);
+      ratio = Math.sqrt(1 + k * (top * top - 1));
+    }
+    CW = 0;
+  }
   setNight(opt.night);
+  if (!opt.ratio) {
+    await rehearse();
+    fit();
+    shade = 0;
+  }
   size();
   frame(0, 0, 0.016, true);
   await tick(1);
