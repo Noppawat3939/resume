@@ -1,0 +1,494 @@
+import type { Look, RunScene } from "./scene/scene";
+import {
+  GAP,
+  ROUTE,
+  ROUTE_KM,
+  STEP,
+  STOP_COUNT,
+  bangkokNow,
+  clamp,
+  cost,
+  grade,
+  hillY,
+  metresToPixels,
+  pixelsToMetres,
+} from "./route";
+
+/** Elements written to on every frame, outside React */
+export type RunElements = Record<
+  | "scroller"
+  | "main"
+  | "veil"
+  | "ahead"
+  | "km"
+  | "clock"
+  | "grade"
+  | "bar"
+  | "dot",
+  HTMLElement
+> & { canvas: HTMLCanvasElement };
+
+export type RunEvents = {
+  onAuto(auto: boolean): void;
+  onNight(night: boolean): void;
+  onStatus(text: string): void;
+};
+
+type Hand = {
+  id: number;
+  touch: boolean;
+  on: boolean;
+  x: number;
+  y: number;
+  x0: number;
+  y0: number;
+  t: number;
+  vx: number;
+  vy: number;
+};
+
+/** Turns scroll, drag and time into the runner's position, the view, and which words show. */
+export class RunController {
+  private motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private abort = new AbortController();
+  private scene: RunScene | null = null;
+  private cards: HTMLElement[];
+  private marks: HTMLElement[];
+  private frameId = 0;
+  private timers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  private auto = false;
+  private night = false;
+  private light: boolean | null = null; // what the clock last said
+
+  private before = performance.now();
+  private pos = 0; // metres
+  private speed = 0; // m/s
+  private at = 0; // eased scroll, px
+  private push = 0;
+  private pace = 0;
+  private autoTop = 0;
+  private key = "";
+  private shownStop = -1;
+  private shownSlope = NaN;
+
+  private hand: Hand | null = null;
+  private look: Look = { yaw: 0, pitch: 0 };
+  private want: Look = { yaw: 0, pitch: 0 };
+  private freed = 0;
+  private home = false; // asked to face forward
+  private back = false; // turning back because the run went on
+  private away = false;
+
+  constructor(
+    private el: RunElements,
+    private events: RunEvents,
+  ) {
+    this.cards = [...el.scroller.querySelectorAll<HTMLElement>("[data-stop]")];
+    this.marks = [...el.scroller.querySelectorAll<HTMLElement>("[data-mark]")];
+    this.readClock();
+    this.timers.clock = setInterval(() => this.readClock(), 5000);
+    const loop = (now: number) => {
+      this.tick(now);
+      this.frameId = requestAnimationFrame(loop);
+    };
+    this.frameId = requestAnimationFrame(loop);
+    this.listen();
+    this.build();
+  }
+
+  destroy() {
+    this.abort.abort();
+    cancelAnimationFrame(this.frameId);
+    Object.values(this.timers).forEach(clearTimeout);
+    this.scene?.dispose();
+    this.scene = null;
+  }
+
+  // ---- controls
+
+  goTo(stop: number) {
+    this.setAuto(false);
+    this.el.scroller.scrollTo({
+      top: metresToPixels(stop * STEP),
+      behavior: this.motion.matches ? "auto" : "smooth",
+    });
+  }
+
+  setAuto(auto: boolean) {
+    if (auto === this.auto) return;
+    this.auto = auto;
+    this.events.onAuto(auto);
+  }
+
+  toggleAuto() {
+    const el = this.el.scroller;
+    // with reduced motion there is no running by itself: step to the next stop
+    if (!this.auto && this.motion.matches) {
+      const next = Math.round(pixelsToMetres(el.scrollTop) / STEP) + 1;
+      return this.goTo(Math.min(STOP_COUNT - 1, next));
+    }
+    if (!this.auto && el.scrollTop >= el.scrollHeight - el.clientHeight - 4)
+      el.scrollTop = 0;
+    this.autoTop = el.scrollTop;
+    this.setAuto(!this.auto);
+  }
+
+  faceForward() {
+    this.home = true;
+    this.el.scroller.focus({ preventScroll: true });
+  }
+
+  toggleNight() {
+    this.setNight(!this.night);
+  }
+
+  // ---- light
+
+  /** Follow Bangkok's light. Choosing by hand wins until the next change of light. */
+  private readClock() {
+    const now = bangkokNow();
+    this.el.clock.textContent = now.text;
+    if (now.night === this.light) return;
+    const first = this.light === null;
+    this.light = now.night;
+    if (first) {
+      this.night = now.night;
+      this.events.onNight(now.night);
+    } else this.setNight(now.night);
+  }
+
+  private setNight(night: boolean) {
+    if (night === this.night) return;
+    this.night = night;
+    this.events.onNight(night);
+    if (!this.scene) return;
+    if (this.motion.matches) {
+      this.key = "";
+      return this.scene.setNight(night);
+    }
+    const { veil } = this.el;
+    veil.style.transition = "opacity 180ms";
+    veil.style.opacity = "1";
+    clearTimeout(this.timers.veil);
+    this.timers.veil = setTimeout(() => {
+      this.scene?.setNight(this.night);
+      veil.style.transition = "opacity 500ms";
+      veil.style.opacity = "0";
+    }, 200);
+  }
+
+  // ---- loading
+
+  /** The page works over a still photo until the 3D scene is ready, and stays on it if 3D fails. */
+  private async build() {
+    const { signal } = this.abort;
+    const { canvas } = this.el;
+    try {
+      this.events.onStatus("Loading the run");
+      const [{ createGreenMile }, assets] = await Promise.all([
+        import("./scene/scene"),
+        import("./scene/assets").then((m) => m.loadAssets(signal)),
+      ]);
+      if (signal.aborted) return;
+      const scene = await createGreenMile(canvas, assets, {
+        night: this.night,
+      });
+      if (signal.aborted) return scene.dispose();
+      scene.setNight(this.night);
+      this.scene = scene;
+      this.key = "";
+      canvas.style.cursor = "grab";
+      canvas.style.transition = this.motion.matches ? "none" : "opacity 700ms";
+      canvas.style.opacity = "1";
+      this.events.onStatus("");
+    } catch {
+      if (!signal.aborted) this.events.onStatus("Showing a still photo");
+    }
+  }
+
+  // ---- looking around
+
+  /**
+   * Press and drag the scene to look around. On a touch screen a swipe up or down still runs:
+   * swipe sideways, or hold for a moment, to look.
+   */
+  private listen() {
+    const { canvas, scroller } = this.el;
+    const { signal } = this.abort;
+
+    const drop = (id: number) => {
+      const h = this.hand;
+      if (!h || h.id !== id) return;
+      clearTimeout(this.timers.hold);
+      this.hand = null;
+      this.freed = performance.now();
+      if (!h.on) return;
+      canvas.style.cursor = "grab";
+      this.el.main.style.opacity = "1";
+      if (!this.motion.matches && this.freed - h.t < 60) {
+        this.want.yaw += h.vx * 0.16;
+        this.tilt(h.vy * 0.12);
+      }
+    };
+
+    canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (this.hand && this.hand.id !== e.pointerId)
+          return drop(this.hand.id);
+        if (!this.scene || e.button) return;
+        const touch = e.pointerType === "touch";
+        const { clientX: x, clientY: y } = e;
+        this.hand = {
+          id: e.pointerId,
+          touch,
+          on: false,
+          x,
+          y,
+          x0: x,
+          y0: y,
+          t: 0,
+          vx: 0,
+          vy: 0,
+        };
+        if (touch) this.timers.hold = setTimeout(() => this.grab(), 220);
+        else canvas.setPointerCapture(e.pointerId);
+      },
+      { signal },
+    );
+
+    canvas.addEventListener(
+      "pointermove",
+      (e) => {
+        const h = this.hand;
+        if (!h || h.id !== e.pointerId) return;
+        if (!h.on) {
+          const dx = Math.abs(e.clientX - h.x0);
+          const dy = Math.abs(e.clientY - h.y0);
+          if (h.touch ? dx > 8 && dx > dy : dx + dy > 4) this.grab();
+          else {
+            if (h.touch && dy > 6) {
+              clearTimeout(this.timers.hold);
+              this.hand = null;
+            }
+            return;
+          }
+        }
+        const k = h.touch ? 0.0045 : 0.0024;
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - (h.t || now - 16)) / 1000);
+        const x = (e.clientX - h.x) * k;
+        const y = (e.clientY - h.y) * k * 0.8;
+        this.want.yaw += x;
+        this.tilt(y);
+        h.vx += (x / dt - h.vx) * 0.4;
+        h.vy += (y / dt - h.vy) * 0.4;
+        h.x = e.clientX;
+        h.y = e.clientY;
+        h.t = now;
+      },
+      { signal },
+    );
+
+    canvas.addEventListener("pointerup", (e) => drop(e.pointerId), { signal });
+    canvas.addEventListener("pointercancel", (e) => drop(e.pointerId), {
+      signal,
+    });
+    canvas.addEventListener(
+      "touchmove",
+      (e) => {
+        if (this.hand?.on && e.cancelable) e.preventDefault();
+      },
+      { passive: false, signal },
+    );
+    canvas.addEventListener(
+      "contextmenu",
+      (e) => {
+        if (this.hand?.touch) e.preventDefault();
+      },
+      { signal },
+    );
+
+    scroller.addEventListener("wheel", () => this.setAuto(false), {
+      passive: true,
+      signal,
+    });
+    // the browser cancels the pointer when a touch turns into a scroll
+    scroller.addEventListener("pointercancel", () => this.setAuto(false), {
+      signal,
+    });
+    scroller.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.target !== scroller || !this.scene) return;
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        const turn = { ArrowLeft: 0.3, ArrowRight: -0.3 }[e.key];
+        if (turn) {
+          e.preventDefault();
+          this.home = this.back = false;
+          this.freed = performance.now();
+          this.want.yaw += turn;
+        }
+        if (e.key === "Escape") this.home = true;
+      },
+      { signal },
+    );
+  }
+
+  /** The words step back while you look. */
+  private grab() {
+    if (!this.hand) return;
+    clearTimeout(this.timers.hold);
+    this.hand.on = true;
+    this.home = this.back = false;
+    this.el.canvas.style.cursor = "grabbing";
+    this.el.main.style.transition = this.motion.matches
+      ? "none"
+      : "opacity 180ms";
+    this.el.main.style.opacity = "0.12";
+  }
+
+  private tilt(by: number) {
+    this.want.pitch = clamp(this.want.pitch + by, -0.6, 0.75);
+  }
+
+  /** The view stays where you left it while you stand still, and turns back to the path once you run. */
+  private turn(now: number, dt: number, still: boolean) {
+    const { look, want } = this;
+    const moving = Math.abs(this.speed) > 0.6;
+    if (
+      !this.hand &&
+      moving &&
+      now - this.freed > 1100 &&
+      (want.yaw || want.pitch)
+    )
+      this.back = true;
+    if (!this.hand && (this.home || this.back)) {
+      const k = still ? 0 : Math.exp(-dt * (this.home ? 5 : 2.2));
+      const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+      const lag = wrap(look.yaw - want.yaw);
+      want.yaw = wrap(want.yaw);
+      look.yaw = want.yaw + lag;
+      want.yaw *= k;
+      want.pitch *= k;
+      if (Math.abs(want.yaw) + Math.abs(want.pitch) < 0.002) {
+        want.yaw = want.pitch = 0;
+        this.home = this.back = false;
+      }
+    }
+    const e = still ? 1 : 1 - Math.exp(-dt * (this.hand ? 22 : 9));
+    look.yaw += (want.yaw - look.yaw) * e;
+    look.pitch += (want.pitch - look.pitch) * e;
+    const turned =
+      Math.abs(Math.sin(want.yaw / 2)) * 2 + Math.abs(want.pitch) > 0.2;
+    const away = !this.hand && !this.home && !this.back && turned;
+    if (away !== this.away) {
+      this.away = away;
+      this.el.ahead.style.visibility = away ? "visible" : "hidden";
+    }
+  }
+
+  // ---- every frame
+
+  private tick(now: number) {
+    const { scroller, canvas } = this.el;
+    const W = canvas.clientWidth;
+    if (!W) return;
+    const still = this.motion.matches;
+    const dt = Math.min(0.05, Math.max(0, now - this.before) / 1000);
+    this.before = now;
+    if (this.auto) this.runAlone(dt);
+    else this.pace = 0;
+
+    // The runner chases the scroll like someone with weight: slow to answer on a climb,
+    // quick on the way down, never past the mark
+    const goal = scroller.scrollTop;
+    const was = this.pos;
+    if (still) {
+      this.at = goal;
+      this.push = 0;
+    } else {
+      const w = 7 * clamp(1 / cost(grade(this.pos)), 0.66, 1.2);
+      const x = this.at - goal;
+      const k = (this.push + w * x) * dt;
+      const e = Math.exp(-w * dt);
+      this.at = goal + (x + k) * e;
+      this.push = (this.push - w * k) * e;
+      if (Math.abs(this.at - goal) < 0.1 && Math.abs(this.push) < 1) {
+        this.at = goal;
+        this.push = 0;
+      }
+    }
+    this.pos = pixelsToMetres(this.at);
+    if (still && this.pos !== was && !this.hand)
+      this.want.yaw = this.want.pitch = 0;
+    this.speed +=
+      ((this.pos - was) / Math.max(dt, 0.001) - this.speed) *
+      (1 - Math.exp(-dt * 8));
+    this.turn(now, dt, still);
+
+    const key = [
+      this.pos,
+      W,
+      canvas.clientHeight,
+      !!this.scene,
+      this.look.yaw,
+      this.look.pitch,
+    ].join();
+    if (still && key === this.key) return;
+    this.key = key;
+    this.scene?.frame(this.pos, still ? 0 : this.speed, dt, still, this.look);
+    this.placePanels(this.pos / STEP);
+    this.showProgress(this.pos);
+  }
+
+  private runAlone(dt: number) {
+    const el = this.el.scroller;
+    const u = pixelsToMetres(el.scrollTop) / STEP;
+    const nearStop = Math.abs(u - Math.round(u)) < 0.16;
+    if (Math.abs(this.autoTop - el.scrollTop) > 3) this.autoTop = el.scrollTop;
+    // m/s on the flat, slower beside a panel so there is time to read
+    this.pace += ((nearStop ? 3.6 : 6) - this.pace) * (1 - Math.exp(-dt * 1.6));
+    this.autoTop += (dt * this.pace * GAP) / STEP;
+    el.scrollTop = this.autoTop;
+    if (el.scrollTop >= el.scrollHeight - el.clientHeight - 2)
+      this.setAuto(false);
+  }
+
+  /** Words fade in and out in place, like film subtitles, and never two at once. */
+  private placePanels(u: number) {
+    this.cards.forEach((card, i) => {
+      const off = u - i;
+      const come = i === 0 ? 1 : clamp((off + 0.42) / 0.12, 0, 1);
+      const go = i === STOP_COUNT - 1 ? 0 : clamp((off - 0.34) / 0.12, 0, 1);
+      const show = come * (1 - go);
+      card.style.visibility = show > 0.02 ? "visible" : "hidden";
+      card.style.opacity = show.toFixed(3);
+    });
+  }
+
+  private showProgress(s: number) {
+    const { km, bar, dot, grade: slope } = this.el;
+    const done = clamp(s / ROUTE, 0, 1);
+    km.textContent = (done * ROUTE_KM).toFixed(2);
+    bar.style.clipPath = `inset(0 ${(100 - done * 100).toFixed(2)}% 0 0)`;
+    dot.style.left = `${(done * 100).toFixed(2)}%`;
+    dot.style.top = `${hillY(s).toFixed(1)}px`;
+    const g = Math.round(grade(s) * 100);
+    if (g !== this.shownSlope) {
+      this.shownSlope = g;
+      slope.textContent =
+        Math.abs(g) < 2
+          ? "Flat"
+          : `${g > 0 ? "Uphill" : "Downhill"} ${Math.abs(g)}%`;
+    }
+    const at = clamp(Math.round(s / STEP), 0, STOP_COUNT - 1);
+    if (at !== this.shownStop) {
+      this.shownStop = at;
+      this.marks.forEach((m, i) =>
+        m.setAttribute("aria-current", String(i === at)),
+      );
+    }
+  }
+}
