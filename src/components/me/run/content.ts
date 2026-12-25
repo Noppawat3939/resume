@@ -33,30 +33,3 @@ export const STOPS: Stop[] = [
   { title: "Magic Box Solutions", ...role("Magic Box") },
   { title: "Remobie", ...role("Remobie") },
 ];
-
-export const PLACES = [
-  "Start",
-  "Prince of Songkla University",
-  "Teach For Thailand",
-  "Learning to code",
-  "Magic Box Solutions",
-  "Remobie",
-  "Skills",
-  "Contact",
-];
-
-/** Where each skill was used: [company, what for] */
-export const PROOF: Record<string, [string, string][]> = {
-  React: [["Magic Box", "Client web apps"]],
-  "Next.js": [["Magic Box", "Client web apps"]],
-  "React Native": [
-    ["Remobie", "App for branch staff"],
-    ["Magic Box", "Client mobile apps"],
-  ],
-  Redis: [["Remobie", "Partner widget cache"]],
-  AWS: [["Remobie", "Incidents in CloudWatch"]],
-  Figma: [["Magic Box", "Designs to components"]],
-};
-
-export const OTHER_SKILLS =
-  "Also TypeScript, Tailwind CSS, PostgreSQL, NestJS, Express, Socket.IO, Prisma, TypeORM, Docker, Playwright, Jest and K6.";

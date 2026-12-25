@@ -60,16 +60,6 @@ export const pixelsToMetres = (px: number) => {
   return Math.max(0, a + (px - SPENT[a]) / (SPENT[b] - SPENT[a]));
 };
 
-// the elevation chart, drawn in a 495 x 44 box
-export const hillY = (s: number) => 38 - ((height(s) - 0.4) / 7.1) * 32;
-export const HILL_LINE =
-  "M" +
-  Array.from(
-    { length: 100 },
-    (_, i) => `${i * 5} ${hillY(i * 5).toFixed(2)}`,
-  ).join("L");
-export const HILL_FILL = `${HILL_LINE}L495 44L0 44Z`;
-
 /** Bangkok's clock. Day is 06:00 to 18:00, night 18:01 to 05:59. */
 export const bangkokNow = () => {
   const text = new Intl.DateTimeFormat("en-GB", {

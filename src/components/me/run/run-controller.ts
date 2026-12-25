@@ -9,22 +9,13 @@ import {
   clamp,
   cost,
   grade,
-  hillY,
   metresToPixels,
   pixelsToMetres,
 } from "./route";
 
 /** Elements written to on every frame, outside React */
 export type RunElements = Record<
-  | "scroller"
-  | "main"
-  | "veil"
-  | "ahead"
-  | "km"
-  | "clock"
-  | "grade"
-  | "bar"
-  | "dot",
+  "scroller" | "main" | "veil" | "ahead" | "km" | "clock" | "grade",
   HTMLElement
 > & { canvas: HTMLCanvasElement };
 
@@ -53,7 +44,6 @@ export class RunController {
   private abort = new AbortController();
   private scene: RunScene | null = null;
   private cards: HTMLElement[];
-  private marks: HTMLElement[];
   private frameId = 0;
   private timers: Record<string, ReturnType<typeof setTimeout>> = {};
 
@@ -69,7 +59,6 @@ export class RunController {
   private pace = 0;
   private autoTop = 0;
   private key = "";
-  private shownStop = -1;
   private shownSlope = NaN;
 
   private hand: Hand | null = null;
@@ -85,7 +74,6 @@ export class RunController {
     private events: RunEvents,
   ) {
     this.cards = [...el.scroller.querySelectorAll<HTMLElement>("[data-stop]")];
-    this.marks = [...el.scroller.querySelectorAll<HTMLElement>("[data-mark]")];
     this.readClock();
     this.timers.clock = setInterval(() => this.readClock(), 5000);
     const loop = (now: number) => {
@@ -469,12 +457,9 @@ export class RunController {
   }
 
   private showProgress(s: number) {
-    const { km, bar, dot, grade: slope } = this.el;
+    const { km, grade: slope } = this.el;
     const done = clamp(s / ROUTE, 0, 1);
     km.textContent = (done * ROUTE_KM).toFixed(2);
-    bar.style.clipPath = `inset(0 ${(100 - done * 100).toFixed(2)}% 0 0)`;
-    dot.style.left = `${(done * 100).toFixed(2)}%`;
-    dot.style.top = `${hillY(s).toFixed(1)}px`;
     const g = Math.round(grade(s) * 100);
     if (g !== this.shownSlope) {
       this.shownSlope = g;
@@ -482,13 +467,6 @@ export class RunController {
         Math.abs(g) < 2
           ? "Flat"
           : `${g > 0 ? "Uphill" : "Downhill"} ${Math.abs(g)}%`;
-    }
-    const at = clamp(Math.round(s / STEP), 0, STOP_COUNT - 1);
-    if (at !== this.shownStop) {
-      this.shownStop = at;
-      this.marks.forEach((m, i) =>
-        m.setAttribute("aria-current", String(i === at)),
-      );
     }
   }
 }

@@ -5,48 +5,13 @@ import posterNight from "~/assets/bangkok-run/poster-night.jpg";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import ContactPanel from "./contact-panel";
-import { PLACES, STOPS } from "./content";
-import {
-  HILL_FILL,
-  HILL_LINE,
-  ROUTE,
-  STEP,
-  STOP_COUNT,
-  hillY,
-  metresToPixels,
-} from "./route";
+import { STOPS } from "./content";
+import { ROUTE, STOP_COUNT, metresToPixels } from "./route";
 import { RunController, type RunElements } from "./run-controller";
 import SkillsPanel from "./skills-panel";
 import { Subtitle, TitleCard, button, heading } from "./ui";
 
 const LAST = STOP_COUNT - 1;
-
-function Hill({
-  fill,
-  line,
-  width,
-}: {
-  fill: string;
-  line: string;
-  width: number;
-}) {
-  return (
-    <svg
-      viewBox="0 0 495 44"
-      preserveAspectRatio="none"
-      className="absolute inset-0 h-full w-full"
-    >
-      <path d={HILL_FILL} fill={fill} />
-      <path
-        d={HILL_LINE}
-        fill="none"
-        stroke={line}
-        strokeWidth={width}
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
 
 export default function BangkokRun() {
   const els = useRef<Partial<RunElements>>({});
@@ -201,51 +166,6 @@ export default function BangkokRun() {
                 Flat
               </span>
             </div>
-
-            <nav
-              aria-label="Stops on the route"
-              className="relative flex max-w-[680px] flex-1 justify-between max-md:hidden"
-            >
-              <div
-                aria-hidden="true"
-                className="absolute inset-x-[22px] top-0 h-11"
-              >
-                <Hill
-                  fill="rgba(255,255,255,.14)"
-                  line="rgba(255,255,255,.55)"
-                  width={2}
-                />
-                <div
-                  ref={ref("bar")}
-                  style={{ clipPath: "inset(0 100% 0 0)" }}
-                  className="absolute inset-0"
-                >
-                  <Hill fill="rgba(255,154,77,.3)" line="#ff9a4d" width={2.5} />
-                </div>
-                <i
-                  ref={ref("dot")}
-                  className="absolute z-[2] -ml-[7px] -mt-[7px] h-3.5 w-3.5 rounded-full bg-[#ff9a4d]"
-                />
-              </div>
-              {PLACES.map((label, i) => (
-                <button
-                  key={label}
-                  type="button"
-                  data-mark={i}
-                  aria-label={label}
-                  title={label}
-                  onClick={() => run.current?.goTo(i)}
-                  className="relative flex h-11 w-11 items-center justify-center"
-                >
-                  <i
-                    style={{
-                      transform: `translateY(${(hillY(i * STEP) - 22).toFixed(1)}px)`,
-                    }}
-                    className="block h-1.5 w-1.5 rounded-full bg-white"
-                  />
-                </button>
-              ))}
-            </nav>
 
             <div className="flex items-center justify-end gap-2.5 whitespace-nowrap md:min-w-[190px]">
               <span role="status" className="text-sm">
