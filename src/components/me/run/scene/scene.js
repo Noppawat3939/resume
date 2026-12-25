@@ -4850,7 +4850,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         const e = P(c, 0, dy(s) - 1);
         f.sub(e).applyAxisAngle(UP, yaw).add(e);
       }
+      // in half-metre steps on every axis, so shadow edges hold still on a slope too
       f.x = Math.round(f.x * 2) / 2;
+      f.y = Math.round(f.y * 2) / 2;
       f.z = Math.round(f.z * 2) / 2;
       sun.target.position.copy(f);
       sun.position.copy(f).addScaledVector(mode.sunDir, 80);
@@ -4879,13 +4881,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     if (!opt.ratio && !still) {
       frames++;
       if (frames > 30) slow = slow * 0.95 + dt * 0.05;
-      // Changing size stalls for a moment, so wait until the runner stands still unless it is really slow
-      if (
-        frames > 90 &&
-        slow > 0.0202 &&
-        ratio > 0.7 &&
-        (spd < 0.3 || slow > 0.025)
-      ) {
+      // Changing size stalls for a moment, so it waits until the runner stands still, where nobody sees it
+      if (frames > 90 && slow > 0.0202 && ratio > 0.7 && spd < 0.3) {
         ratio = Math.max(0.7, ratio * 0.82);
         CW = 0;
         frames = 0;

@@ -7,7 +7,6 @@ import {
   STOP_COUNT,
   bangkokNow,
   clamp,
-  cost,
   grade,
   metresToPixels,
   pixelsToMetres,
@@ -389,15 +388,15 @@ export class RunController {
     if (this.auto) this.runAlone(dt);
     else this.pace = 0;
 
-    // The runner chases the scroll like someone with weight: slow to answer on a climb,
-    // quick on the way down, never past the mark
+    // The runner chases the scroll like someone with weight, never past the mark.
+    // A climb already takes more scroll per metre (see route.ts), so the answer is equally quick everywhere
     const goal = scroller.scrollTop;
     const was = this.pos;
     if (still) {
       this.at = goal;
       this.push = 0;
     } else {
-      const w = 7 * clamp(1 / cost(grade(this.pos)), 0.66, 1.2);
+      const w = 7;
       const x = this.at - goal;
       const k = (this.push + w * x) * dt;
       const e = Math.exp(-w * dt);
