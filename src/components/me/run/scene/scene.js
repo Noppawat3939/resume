@@ -3937,23 +3937,40 @@ export async function createGreenMile(canvas, A, opt = {}) {
   // The crowd: two Rocketbox sports bodies, a woman and a man, each with three Asian heads, and a kit painted by the shader from the rest pose.
   // Each look has its own hair, cut and way of moving; colours, height and pace change from person to person.
   const KIT = `uniform vec3 uTop,uBot,uShoe;uniform vec4 uCut;uniform float uSkinL;varying vec3 vKit;
+#ifdef MESSI
+uniform vec3 uTop2,uSleeve,uSock,uBand,uText;uniform float uStripe;uniform sampler2D uNum;
+#endif
 float kS(float e,float x){float w=max(fwidth(x),.05);return smoothstep(e-w,e+w,x);}
 vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   vec2 q=vec2(ax,z)-vec2(17.2,138.),d=normalize(vec2(18.7,-17.));float t=dot(q,d)/25.4,off=length(q-d*dot(q,d));
   float arm=max(step(.02,t)*step(off,7.5),step(26.,ax));
   float L=dot(c,vec3(.3,.59,.11)),k=clamp(L/uSkinL,.55,1.3);
+  // top
   float top=0.,st=uCut.x;
   if(st>2.5){float nh=pow(ax/7.5,2.)+pow((z-146.)/mix(3.6,6.5,fr),2.);top=(1.-arm)*kS(94.,z)*kS(1.,nh)+arm*(1.-kS(.42,t))*step(.02,t);}
   else if(st>1.5){float nh=pow(ax/9.,2.)+pow((z-147.)/mix(9.,13.,fr),2.);top=(1.-arm)*kS(94.,z)*kS(1.,nh)*(1.-kS(130.,z)*kS(11.5,ax));}
   else{float band=kS(96.,z)*(1.-kS(130.,z));float nf=pow(ax/8.5,2.)+pow((z-147.)/19.,2.),cx=mix(3.,10.,smoothstep(126.,143.,z));
     float up=mix(1.-kS(2.3,abs(ax-cx))+(1.-kS(3.4,ax))*(1.-kS(134.,z)),kS(1.,nf)*(1.-kS(10.5,ax)),fr);top=(1.-arm)*max(band,kS(130.,z)*clamp(up,0.,1.));}
+  // bottoms, shoes, socks
   float bot=(1.-arm)*(1.-kS(99.,z))*kS(uCut.y,z),wb=bot*kS(96.,z),hem=bot*(1.-kS(uCut.y+1.,z));
   float shoe=(1.-arm)*(1.-kS(8.5,z)),sole=shoe*(1.-kS(1.8,z)),sock=(1.-arm)*uCut.z*kS(8.5,z)*(1.-kS(11.5,z));
   float stripe=uCut.w*bot*(1.-kS(1.1,abs(ax-mix(15.5,13.,smoothstep(70.,99.,z)))))*step(uCut.y+2.,z);
+  vec3 topC=uTop;
+#ifdef MESSI
+  topC=mix(mix(uTop,uTop2,step(.5,fract(p.x/uStripe+.5))),uSleeve,arm);
+#endif
   vec3 o=c;
   o=mix(o,uBot*k*(1.-.25*wb-.2*hem),bot);o=mix(o,vec3(.92)*k,stripe);
-  float over=st>1.5?kS(94.,z):1.;o=mix(o,uTop*k*(st<1.5?1.-.3*kS(116.5,z)*(1.-kS(118.6,z)):1.),top*max(over,1.-bot));
-  o=mix(o,vec3(.9)*k,sock);o=mix(o,mix(uShoe*k*.95,vec3(.86),sole),shoe);return o;}`;
+  float over=st>1.5?kS(94.,z):1.;o=mix(o,topC*k*(st<1.5?1.-.3*kS(116.5,z)*(1.-kS(118.6,z)):1.),top*max(over,1.-bot));
+  o=mix(o,vec3(.9)*k,sock);
+#ifdef MESSI
+  float ls=(1.-arm)*kS(8.5,z)*(1.-kS(46.,z));o=mix(o,mix(uSock,uBand,kS(38.,z)*(1.-kS(42.,z)))*k,ls);
+  float sh=top*(1.-arm);vec2 bu=vec2(.5-p.x/26.,(142.-z)/34.),fu=vec2(.5+p.x/11.,.28+(131.-z)/10.*.72);
+  float tb=(1.-fr)*step(0.,bu.x)*step(bu.x,1.)*step(0.,bu.y)*step(bu.y,1.)*texture2D(uNum,bu).a;
+  float tf=fr*step(0.,fu.x)*step(fu.x,1.)*step(.28,fu.y)*step(fu.y,1.)*texture2D(uNum,fu).a;
+  o=mix(o,uText*k,sh*max(tb,tf));
+#endif
+  o=mix(o,mix(uShoe*k*.95,vec3(.86),sole),shoe);return o;}`;
   // top: 1 sports bra down to the waist, 2 tank, 3 tee. hem: height of the leg opening in cm (74 shorts, 30 three-quarter, 11 full length)
   // s: which body (w women, m men); n: which of its three heads; many: how many people wear the look
   const LOOKS = [
@@ -4144,6 +4161,133 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       dir,
       v,
       turn: rr(0.7, 1.7),
+      yaw: null,
+    });
+  }
+  // Messi, now and then: one rig, so there is never more than one of him, and his kit changes only while he is away.
+  // Plain stripes, number and name; no club crests, sponsors or maker's marks.
+  const MESSI_KITS = [
+    {
+      top: 0x1d4596,
+      top2: 0xa50044,
+      sleeve: 0x16234f,
+      bot: 0x16234f,
+      sock: 0x16234f,
+      band: 0xa50044,
+      text: 0xf2c230,
+      shoe: 0xff6a2a,
+      stripe: 9,
+    },
+    {
+      top: 0x7db3e0,
+      top2: 0xf4f6f8,
+      sleeve: 0xf4f6f8,
+      bot: 0x121212,
+      sock: 0xf4f6f8,
+      band: 0x7db3e0,
+      text: 0x121212,
+      shoe: 0xe8c66a,
+      stripe: 7.5,
+    },
+  ];
+  const shirt = document.createElement("canvas");
+  shirt.width = shirt.height = 512;
+  {
+    const g = shirt.getContext("2d");
+    g.fillStyle = "#fff";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = "bold 96px Arial, Helvetica, sans-serif";
+    g.fillText("MESSI", 256, 66);
+    g.font = "bold 340px Arial, Helvetica, sans-serif";
+    g.fillText("10", 256, 336);
+  }
+  const shirtTex = new T.CanvasTexture(shirt);
+  shirtTex.flipY = false;
+  const mu = {
+    uTop: { value: new T.Color() },
+    uTop2: { value: new T.Color() },
+    uSleeve: { value: new T.Color() },
+    uBot: { value: new T.Color() },
+    uSock: { value: new T.Color() },
+    uBand: { value: new T.Color() },
+    uText: { value: new T.Color() },
+    uShoe: { value: new T.Color() },
+    uStripe: { value: 9 },
+    uNum: { value: shirtTex },
+    uCut: { value: new T.Vector4(3, 70, 0, 0) },
+    uSkinL: { value: SETS.m.skin },
+  };
+  const wear = (K) => {
+    for (const n of [
+      "top",
+      "top2",
+      "sleeve",
+      "bot",
+      "sock",
+      "band",
+      "text",
+      "shoe",
+    ])
+      mu["u" + n[0].toUpperCase() + n.slice(1)].value.set(K[n]);
+    mu.uStripe.value = K.stripe;
+  };
+  {
+    const body = cloneRig(SETS.m.g),
+      drop = [],
+      kit = {
+        key: "messi",
+        vhead: "attribute vec3 _kit;varying vec3 vKit;",
+        vbegin: "vKit=_kit;",
+        fhead: "\n#define MESSI\n" + KIT,
+        color: "diffuseColor.rgb=kit(diffuseColor.rgb);",
+        uniforms: mu,
+      };
+    body.traverse((o) => {
+      if (o.isMesh && /\d$/.test(o.name) && +o.name.slice(-1) !== 4)
+        drop.push(o);
+    });
+    drop.forEach((o) => o.removeFromParent());
+    body.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      o.castShadow = o.receiveShadow = true;
+      o.material = /head/.test(o.name)
+        ? std({ map: tex.m_h4, roughness: 0.6 })
+        : std(
+            {
+              map: tex[/neck/.test(o.name) ? "m_neck" : "m_body"],
+              roughness: 0.72,
+            },
+            kit,
+          );
+    });
+    body.scale.setScalar(1.7 / SETS.m.h);
+    const g = new T.Group();
+    g.add(body);
+    g.visible = false;
+    g.rotation.order = "YXZ";
+    scene.add(g);
+    const m = new T.AnimationMixer(body),
+      a = m.clipAction(clips.m_run1);
+    a.play();
+    wear(MESSI_KITS[0]);
+    crowd.push({
+      g,
+      m,
+      a,
+      kind: "run",
+      x: true,
+      live: false,
+      wait: 40 + Math.random() * 50,
+      q: -100,
+      lat: 0.5,
+      lane: 0.5,
+      side: 1,
+      slip: 0,
+      dir: 1,
+      v: 4.6,
+      turn: 1,
       yaw: null,
     });
   }
@@ -4441,17 +4585,51 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
   const near = [];
   let turns = 0;
+  /** Messi's turn: after 40 to 90 s of running forward he comes from behind, passes and runs off ahead. False while he is away. */
+  function messi(k, s, v, dt, still) {
+    const pace = Math.abs(v),
+      away = () => {
+        k.on = false;
+        k.g.visible = false;
+        return false;
+      };
+    if (k.warm) {
+      k.live = true;
+      k.q = s + 6;
+    } else if (!k.live) {
+      if (!still && v > 0.3) k.wait -= dt;
+      if (k.wait > 0 || v <= 0.3 || s < 10 || s > END - 60) return away();
+      wear(MESSI_KITS[Math.random() < 0.5 ? 0 : 1]);
+      k.live = true;
+      k.q = s - 14;
+      k.lat = k.lane = 0.2 + Math.random() * 0.5;
+      k.yaw = null;
+    }
+    k.v = Math.max(4.6, pace + 2.2);
+    k.a.timeScale = Math.min(k.v / 2.75, 2.2);
+    if (!still) k.q += k.v * dt;
+    if (!k.warm && (k.q > s + AHEAD || k.q < s - BACK - 5 || k.q > END - 14)) {
+      k.live = false;
+      k.wait = 40 + Math.random() * 50;
+      return away();
+    }
+    return true;
+  }
   function people(s, v, dt, still, wide) {
     near.length = 0;
     crowd.forEach((k) => {
-      if (!still) k.q += k.v * k.dir * dt;
-      const span = AHEAD + BACK;
-      const at = s - BACK + ((((k.q - s + BACK) % span) + span) % span);
-      if (Math.abs(at - k.q) > 1) {
-        k.lat = k.lane;
-        k.yaw = null;
+      if (k.x) {
+        if (!messi(k, s, v, dt, still)) return;
+      } else {
+        if (!still) k.q += k.v * k.dir * dt;
+        const span = AHEAD + BACK;
+        const at = s - BACK + ((((k.q - s + BACK) % span) + span) % span);
+        if (Math.abs(at - k.q) > 1) {
+          k.lat = k.lane;
+          k.yaw = null;
+        }
+        k.q = at;
       }
-      k.q = at;
       if (k.v && k.dir > 0 && k.q > END - 11) k.dir = -1;
       else if (k.v && k.dir < 0 && k.q < -26) k.dir = 1;
       if (k.dir * k.lane < 0 && k.v) k.lane = k.dir > 0 ? 1.3 : -1.8;
@@ -4724,6 +4902,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       dir,
       side,
     }));
+    const star = crowd.find((k) => k.x);
+    star.warm = true;
     const full = ratio;
     ratio = 0.2;
     CW = 0;
@@ -4738,6 +4918,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     ratio = full;
     CW = 0;
     crowd.forEach((k, i) => Object.assign(k, keep[i], { yaw: null }));
+    star.warm = false;
+    star.live = false;
   }
   /** Pick the sharpest picture this computer can draw in time, before anyone sees it. */
   function fit() {

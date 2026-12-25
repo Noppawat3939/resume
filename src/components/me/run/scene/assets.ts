@@ -32,6 +32,10 @@ const FILES: Record<string, URL> = {
     "../../../../assets/bangkok-run/m_body.jpg",
     import.meta.url,
   ),
+  "m_h4.jpg": new URL(
+    "../../../../assets/bangkok-run/m_h4.jpg",
+    import.meta.url,
+  ),
   "m_neck.jpg": new URL(
     "../../../../assets/bangkok-run/m_neck.jpg",
     import.meta.url,
