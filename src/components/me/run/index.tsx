@@ -6,12 +6,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import ContactPanel from "./contact-panel";
 import { STOPS } from "./content";
-import { ROUTE, STOP_COUNT, metresToPixels } from "./route";
+import { ROUTE, STOPS_AT, metresToPixels } from "./route";
 import { RunController, type RunElements } from "./run-controller";
 import SkillsPanel from "./skills-panel";
 import { Subtitle, TitleCard, button, heading } from "./ui";
 
-const LAST = STOP_COUNT - 1;
+const LAST = STOPS_AT.length - 1;
 
 export default function BangkokRun() {
   const els = useRef<Partial<RunElements>>({});
@@ -19,6 +19,8 @@ export default function BangkokRun() {
   const [auto, setAuto] = useState(false);
   const [night, setNight] = useState<boolean | null>(null); // unknown until Bangkok's clock is read
   const [status, setStatus] = useState("");
+  const loading = status === "Loading the run";
+  const [calm, setCalm] = useState(false);
 
   const ref =
     <K extends keyof RunElements>(name: K) =>
@@ -29,6 +31,7 @@ export default function BangkokRun() {
   useEffect(() => {
     const c = new RunController(els.current as RunElements, {
       onAuto: setAuto,
+      onCalm: setCalm,
       onNight: setNight,
       onStatus: setStatus,
     });
@@ -46,7 +49,7 @@ export default function BangkokRun() {
       ref={ref("scroller")}
       tabIndex={0}
       role="region"
-      aria-label="Run from the Green Bridge into Benjakitti Forest Park, scroll to move, left and right arrow keys to look around"
+      aria-label="Run from MRT Lumphini through Lumphini Park and over the Green Bridge to Benjakitti, scroll to move, left and right arrow keys to look around"
       className="h-dvh overflow-y-auto overflow-x-hidden bg-[#0d1211] text-[17px] leading-[1.45] text-white [&_:focus-visible]:outline [&_:focus-visible]:outline-[3px] [&_:focus-visible]:outline-offset-[3px] [&_:focus-visible]:outline-white"
     >
       <div
@@ -66,7 +69,7 @@ export default function BangkokRun() {
           <canvas
             ref={ref("canvas")}
             role="img"
-            aria-label="A runner seen from behind on an elevated path in Bangkok, running past trees, a park and a lake with the city skyline ahead"
+            aria-label="A runner seen from behind in Bangkok, running through Lumphini Park, over the Green Bridge and into Benjakitti Forest Park, the city skyline ahead"
             style={{ opacity: 0, WebkitTouchCallout: "none" }}
             className="absolute inset-0 h-full w-full select-none [touch-action:pan-y_pinch-zoom]"
           />
@@ -85,14 +88,27 @@ export default function BangkokRun() {
             className="pointer-events-none absolute inset-0 bg-[#0d1211]"
           />
 
+          {/* one live region for every status; only the loading one is shown here, in the middle of the screen */}
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+            <p
+              className={
+                loading
+                  ? "whitespace-nowrap rounded-full bg-[#090e0d]/75 px-5 py-2.5 text-base tabular-nums"
+                  : "sr-only"
+              }
+            >
+              <span role="status">{status}</span>
+              <span ref={ref("load")} aria-hidden="true" />
+            </p>
+          </div>
+
           <main ref={ref("main")}>
             <TitleCard index={0}>
               <h1 className="text-balance text-[clamp(38px,4.1vw,56px)] font-semibold leading-[1.06] tracking-[-0.025em]">
                 I design, build and ship systems, websites and mobile apps.
               </h1>
               <p className="text-lg">
-                I’m Noppawat, a self-taught software engineer who started out in
-                HR. I work in React, Next.js and Node.js.
+                Software engineer. React, Next.js and Node.js.
               </p>
               <div className="flex flex-wrap gap-2.5">
                 <button
@@ -100,27 +116,20 @@ export default function BangkokRun() {
                   onClick={toggleAuto}
                   className={button.primary}
                 >
-                  {auto ? "Stop" : "Run for me"}
+                  {calm ? "Next stop" : auto ? "Stop" : "Run for me"}
                 </button>
                 <Link href="/" className={button.quiet}>
                   Skip to the CV
                 </Link>
               </div>
-              <p>
-                Scroll to run with me over the Green Bridge and into Benjakitti
-                Forest Park. Drag the view to look around.
-              </p>
+              <p>Scroll to run, drag to look around.</p>
             </TitleCard>
 
             {STOPS.map((s, i) => (
               <Subtitle key={s.title} index={i + 1}>
                 <h2 className={heading}>{s.title}</h2>
-                <p className="text-lg font-medium">
-                  {s.position ? `${s.position}, ${s.period}` : s.period}
-                </p>
-                {s.text && (
-                  <p className="max-w-[620px] text-balance">{s.text}</p>
-                )}
+                {s.note && <p className="text-lg font-medium">{s.note}</p>}
+                <p className="max-w-[620px] text-balance">{s.text}</p>
               </Subtitle>
             ))}
 
@@ -168,9 +177,12 @@ export default function BangkokRun() {
             </div>
 
             <div className="flex items-center justify-end gap-2.5 whitespace-nowrap md:min-w-[190px]">
-              <span role="status" className="text-sm">
-                {status}
-              </span>
+              <p
+                aria-hidden="true"
+                className="text-sm max-md:absolute max-md:bottom-full max-md:right-4 max-md:[text-shadow:0_1px_8px_rgba(0,0,0,.8)]"
+              >
+                {loading ? "" : status}
+              </p>
               <button
                 type="button"
                 onClick={() => run.current?.toggleNight()}
@@ -180,11 +192,11 @@ export default function BangkokRun() {
               </button>
               <button
                 type="button"
-                aria-pressed={auto}
+                aria-pressed={calm ? undefined : auto}
                 onClick={toggleAuto}
                 className={`${button.small} min-w-[108px]`}
               >
-                {auto ? "Stop" : "Auto-run"}
+                {calm ? "Next stop" : auto ? "Stop" : "Auto-run"}
               </button>
             </div>
           </div>

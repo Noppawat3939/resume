@@ -1,9 +1,8 @@
 // The route in numbers: stops, slope, and how far one turn of the wheel carries the runner.
-export const STOP_COUNT = 8;
-export const ROUTE = 495; // metres
-export const STEP = ROUTE / (STOP_COUNT - 1); // metres between stops
-export const GAP = 1500; // pixels of scroll between stops, on the flat
-export const ROUTE_KM = 1.6; // length of the real bridge, shown in the corner
+// Metres count from the MRT Lumphini exit to the lake in Benjakitti.
+export const STOPS_AT = [0, 40, 99, 199, 244, 324, 510, 715];
+export const ROUTE = STOPS_AT[STOPS_AT.length - 1];
+export const SCROLL = 21.2; // pixels of scroll per metre, on the flat
 
 export const clamp = (v: number, a: number, b: number) =>
   Math.min(b, Math.max(a, v));
@@ -13,12 +12,25 @@ const ease = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Height of the path in metres. Keep in step with `dy` in scene/scene.js. */
-const height = (s: number) =>
-  5.6 +
-  1.9 * ease(58, 104, s) -
-  7.1 * ease(116, 216, s) +
-  3.9 * ease(338, 392, s);
+/** An even climb from a to b that starts and ends gently. */
+const climb = (a: number, b: number, x: number) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  const e = 0.12;
+  const k = 2 * e * (1 - e);
+  if (t < e) return (t * t) / k;
+  if (t > 1 - e) return 1 - (1 - t) ** 2 / k;
+  return (t - e / 2) / (1 - e);
+};
+
+/** Height of the path in metres. Keep in step with `dy` in scene/path.js. */
+const height = (m: number) =>
+  3 +
+  2.7 * ease(4, 34, m) -
+  5.3 * ease(52, 98, m) +
+  5.2 * climb(106, 196, m) +
+  1.9 * ease(278, 324, m) -
+  7.1 * ease(336, 436, m) +
+  3.9 * ease(558, 612, m);
 
 export const grade = (s: number) => height(s + 0.5) - height(s - 0.5);
 
@@ -41,7 +53,7 @@ export const cost = (g: number) => {
 // SPENT[s] = scroll pixels used to reach metre s: the same effort buys less distance uphill
 const SPENT = [0];
 for (let s = 0; s < ROUTE; s++)
-  SPENT.push(SPENT[s] + (cost(grade(s + 0.5)) * GAP) / STEP);
+  SPENT.push(SPENT[s] + cost(grade(s + 0.5)) * SCROLL);
 
 export const metresToPixels = (s: number) => {
   const i = clamp(Math.floor(s), 0, ROUTE - 1);
@@ -58,6 +70,21 @@ export const pixelsToMetres = (px: number) => {
     else b = m;
   }
   return Math.max(0, a + (px - SPENT[a]) / (SPENT[b] - SPENT[a]));
+};
+
+/** The stop closest to metre m. */
+export const nearestStop = (m: number) =>
+  STOPS_AT.reduce(
+    (best, at, i) =>
+      Math.abs(at - m) < Math.abs(STOPS_AT[best] - m) ? i : best,
+    0,
+  );
+
+/** How far metre m is from stop i, as a part of the way to the next stop on that side. */
+export const offStop = (i: number, m: number) => {
+  const at = STOPS_AT[i];
+  const next = m < at ? STOPS_AT[i - 1] : STOPS_AT[i + 1];
+  return (m - at) / Math.abs((next ?? at + 60) - at);
 };
 
 /** Bangkok's clock. Day is 06:00 to 18:00, night 18:01 to 05:59. */

@@ -32,6 +32,19 @@ Teach For Thailand is a non-profit organization committed to creating equitable 
 
 ## /me page — new copy
 
+### The run: opening and subtitles (in order along the route)
+
+Dates and positions of the two companies come from the work experience above.
+
+0. **MRT Lumphini** — I design, build and ship systems, websites and mobile apps. / Software engineer. React, Next.js and Node.js. / Scroll to run, drag to look around.
+1. **Footbridge over Rama IV** — I’m Noppawat, a software engineer in Bangkok / I build web, backend and mobile products at Remobie.
+2. **Lumphini Park** — I started out with people (2015 – 2021) / I studied HR at Prince of Songkla University, then taught for two years with Teach For Thailand. The classroom taught me to find the real need behind a request.
+3. **S bridge over Wireless Road** — Then I taught myself to code / I moved from people work to software on my own.
+4. **Green Bridge, red deck** — Magic Box Solutions / Web and mobile apps for several clients, in React, Next.js and React Native.
+5. **Green Bridge over the expressway** — Remobie / Live in Thailand and Malaysia. Load-tested for 10k+ orders a day. First partner-site integration, with AIS.
+6. **Benjakitti Forest Park** — Skills (the same list as the CV)
+7. **Skywalk by the lake** — Let’s talk.
+
 ### Hero
 
 Headline: I design, build and ship **systems.** / **websites.** / **mobile apps.** (last word rotates in step with the showcase)

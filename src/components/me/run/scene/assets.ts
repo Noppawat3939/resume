@@ -237,13 +237,20 @@ const FILES: Record<string, URL> = {
   "win.jpg": new URL("../../../../assets/bangkok-run/win.jpg", import.meta.url),
 };
 
-/** Download the scene's models, textures and motion, keyed by file name. */
-export async function loadAssets(signal: AbortSignal) {
+/** Download the scene's models, textures and motion, keyed by file name. `onProgress` gets the part that has arrived. */
+export async function loadAssets(
+  signal: AbortSignal,
+  onProgress?: (part: number) => void,
+) {
+  const all = Object.entries(FILES);
+  let done = 0;
   const files = await Promise.all(
-    Object.entries(FILES).map(async ([name, url]) => {
+    all.map(async ([name, url]) => {
       const res = await fetch(url, { signal });
       if (!res.ok) throw new Error(`${name}: ${res.status}`);
-      return [name, new Uint8Array(await res.arrayBuffer())] as const;
+      const file = [name, new Uint8Array(await res.arrayBuffer())] as const;
+      onProgress?.(++done / all.length);
+      return file;
     }),
   );
   return Object.fromEntries(files);

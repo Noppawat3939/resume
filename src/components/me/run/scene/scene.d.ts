@@ -1,7 +1,7 @@
 export type Look = { yaw: number; pitch: number };
 
 export type RunScene = {
-  /** draw one frame: metres along the route, speed in m/s, seconds since the last frame */
+  /** draw one frame: metres from the MRT exit, speed in m/s, seconds since the last frame */
   frame(
     s: number,
     speed: number,

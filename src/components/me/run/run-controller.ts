@@ -1,25 +1,27 @@
 import type { Look, RunScene } from "./scene/scene";
 import {
-  GAP,
   ROUTE,
-  ROUTE_KM,
-  STEP,
-  STOP_COUNT,
+  SCROLL,
+  STOPS_AT,
   bangkokNow,
   clamp,
   grade,
   metresToPixels,
+  nearestStop,
+  offStop,
   pixelsToMetres,
 } from "./route";
 
 /** Elements written to on every frame, outside React */
 export type RunElements = Record<
-  "scroller" | "main" | "veil" | "ahead" | "km" | "clock" | "grade",
+  "scroller" | "main" | "veil" | "ahead" | "km" | "clock" | "grade" | "load",
   HTMLElement
 > & { canvas: HTMLCanvasElement };
 
 export type RunEvents = {
   onAuto(auto: boolean): void;
+  /** reduced motion: the run goes from stop to stop */
+  onCalm(calm: boolean): void;
   onNight(night: boolean): void;
   onStatus(text: string): void;
 };
@@ -73,6 +75,16 @@ export class RunController {
     private events: RunEvents,
   ) {
     this.cards = [...el.scroller.querySelectorAll<HTMLElement>("[data-stop]")];
+    events.onCalm(this.motion.matches);
+    this.motion.addEventListener(
+      "change",
+      () => {
+        this.setAuto(false);
+        this.key = "";
+        events.onCalm(this.motion.matches);
+      },
+      { signal: this.abort.signal },
+    );
     this.readClock();
     this.timers.clock = setInterval(() => this.readClock(), 5000);
     const loop = (now: number) => {
@@ -97,7 +109,7 @@ export class RunController {
   goTo(stop: number) {
     this.setAuto(false);
     this.el.scroller.scrollTo({
-      top: metresToPixels(stop * STEP),
+      top: metresToPixels(STOPS_AT[stop]),
       behavior: this.motion.matches ? "auto" : "smooth",
     });
   }
@@ -112,8 +124,9 @@ export class RunController {
     const el = this.el.scroller;
     // with reduced motion there is no running by itself: step to the next stop
     if (!this.auto && this.motion.matches) {
-      const next = Math.round(pixelsToMetres(el.scrollTop) / STEP) + 1;
-      return this.goTo(Math.min(STOP_COUNT - 1, next));
+      const at = pixelsToMetres(el.scrollTop);
+      const next = STOPS_AT.findIndex((stop) => stop > at + 1);
+      return this.goTo(next < 0 ? STOPS_AT.length - 1 : next);
     }
     if (!this.auto && el.scrollTop >= el.scrollHeight - el.clientHeight - 4)
       el.scrollTop = 0;
@@ -173,13 +186,24 @@ export class RunController {
     const { canvas } = this.el;
     try {
       this.events.onStatus("Loading the run");
+      // files are the first part of the wait, building the scene is the rest
+      let shown = 0;
+      const progress = (part: number) => {
+        const now = Math.max(shown, Math.floor(clamp(part, 0, 1) * 100));
+        if (now === shown || signal.aborted) return;
+        shown = now;
+        this.el.load.textContent = `, ${now}%`;
+      };
       const [{ createGreenMile }, assets] = await Promise.all([
         import("./scene/scene"),
-        import("./scene/assets").then((m) => m.loadAssets(signal)),
+        import("./scene/assets").then((m) =>
+          m.loadAssets(signal, (part) => progress(part * 0.4)),
+        ),
       ]);
       if (signal.aborted) return;
       const scene = await createGreenMile(canvas, assets, {
         night: this.night,
+        onProgress: (part) => progress(0.4 + part * 0.6),
       });
       if (signal.aborted) return scene.dispose();
       scene.setNight(this.night);
@@ -188,9 +212,12 @@ export class RunController {
       canvas.style.cursor = "grab";
       canvas.style.transition = this.motion.matches ? "none" : "opacity 700ms";
       canvas.style.opacity = "1";
+      this.el.load.textContent = "";
       this.events.onStatus("");
     } catch {
-      if (!signal.aborted) this.events.onStatus("Showing a still photo");
+      if (signal.aborted) return;
+      this.el.load.textContent = "";
+      this.events.onStatus("Showing a still photo");
     }
   }
 
@@ -426,29 +453,30 @@ export class RunController {
     if (still && key === this.key) return;
     this.key = key;
     this.scene?.frame(this.pos, still ? 0 : this.speed, dt, still, this.look);
-    this.placePanels(this.pos / STEP);
+    this.placePanels(this.pos);
     this.showProgress(this.pos);
   }
 
   private runAlone(dt: number) {
     const el = this.el.scroller;
-    const u = pixelsToMetres(el.scrollTop) / STEP;
-    const nearStop = Math.abs(u - Math.round(u)) < 0.16;
+    const at = pixelsToMetres(el.scrollTop);
+    const nearStop = Math.abs(offStop(nearestStop(at), at)) < 0.16;
     if (Math.abs(this.autoTop - el.scrollTop) > 3) this.autoTop = el.scrollTop;
     // m/s on the flat, slower beside a panel so there is time to read
     this.pace += ((nearStop ? 3.6 : 6) - this.pace) * (1 - Math.exp(-dt * 1.6));
-    this.autoTop += (dt * this.pace * GAP) / STEP;
+    this.autoTop += dt * this.pace * SCROLL;
     el.scrollTop = this.autoTop;
     if (el.scrollTop >= el.scrollHeight - el.clientHeight - 2)
       this.setAuto(false);
   }
 
   /** Words fade in and out in place, like film subtitles, and never two at once. */
-  private placePanels(u: number) {
+  private placePanels(m: number) {
     this.cards.forEach((card, i) => {
-      const off = u - i;
+      const off = offStop(i, m);
       const come = i === 0 ? 1 : clamp((off + 0.42) / 0.12, 0, 1);
-      const go = i === STOP_COUNT - 1 ? 0 : clamp((off - 0.34) / 0.12, 0, 1);
+      const go =
+        i === STOPS_AT.length - 1 ? 0 : clamp((off - 0.34) / 0.12, 0, 1);
       const show = come * (1 - go);
       card.style.visibility = show > 0.02 ? "visible" : "hidden";
       card.style.opacity = show.toFixed(3);
@@ -457,8 +485,7 @@ export class RunController {
 
   private showProgress(s: number) {
     const { km, grade: slope } = this.el;
-    const done = clamp(s / ROUTE, 0, 1);
-    km.textContent = (done * ROUTE_KM).toFixed(2);
+    km.textContent = (clamp(s, 0, ROUTE) / 1000).toFixed(2);
     const g = Math.round(grade(s) * 100);
     if (g !== this.shownSlope) {
       this.shownSlope = g;

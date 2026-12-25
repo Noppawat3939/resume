@@ -12,27 +12,22 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
+import { TIP, WHITE, buildLake } from "./lake.js";
+import { FROM, LEAD, at, clamp, dy, half, hd, px, ss } from "./path.js";
 
-// The Green Bridge into Benjakitti Forest Park, Bangkok. Metres; s runs along the walkway, "lat" across it. Water level is y = 0.
+// From MRT Lumphini through Lumphini Park and over the Green Bridge into Benjakitti Forest Park, Bangkok.
+// Metres; s runs along the walkway, "lat" across it. Water level is y = 0. path.js has the line itself; front.js builds everything with s < FROM.
 const S0 = -40,
+  START = -LEAD - 40,
+  GROUND = FRONT_ROADS[1].s + 15,
+  HEAVY = -140, // the spot with the most to draw
   END = 508,
   LAND = 372,
   XW = 108,
   B1 = 150,
   T0 = 212,
   T1 = 345; // expressway, end of the bridge, start and end of the park track
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const ss = (a, b, x) => {
-  const t = clamp((x - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-const px = (s) =>
-  3.2 * Math.sin(s / 64) * (1 - ss(140, 205, s)) +
-  ss(342, 400, s) * (9 * Math.sin((s - 345) / 32) + 3 * Math.sin(s / 21));
-const dpx = (s) => (px(s + 0.05) - px(s - 0.05)) / 0.1;
-const dy = (s) =>
-  5.6 + 1.9 * ss(58, 104, s) - 7.1 * ss(116, 216, s) + 3.9 * ss(338, 392, s);
-const half = (s) => 2.9 - 0.5 * ss(340, 356, s);
 const PATH = `float ss(float a,float b,float x){return smoothstep(a,b,x);}
 float pathX(float s){return 3.2*sin(s/64.)*(1.-ss(140.,205.,s))+ss(342.,400.,s)*(9.*sin((s-345.)/32.)+3.*sin(s/21.));}
 float deckY(float s){return 5.6+1.9*ss(58.,104.,s)-7.1*ss(116.,216.,s)+3.9*ss(338.,392.,s);}`;
@@ -42,11 +37,12 @@ const rr = (a, b) => a + R() * (b - a),
   pick = (a) => a[Math.floor(R() * a.length)];
 // y is absolute; D() measures it from the deck
 const M = (s, lat, y, o = {}) => {
-  const a = -Math.atan(dpx(s)),
+  const a = hd(s),
     c = Math.cos(a),
-    n = Math.sin(a);
+    n = Math.sin(a),
+    [x, z] = at(s);
   return new T.Matrix4().compose(
-    new T.Vector3(px(s) + lat * c, y, -s - lat * n),
+    new T.Vector3(x + lat * c, y, z - lat * n),
     new T.Quaternion().setFromEuler(
       new T.Euler(o.rx || 0, a + (o.ry || 0), o.rz || 0, "YXZ"),
     ),
@@ -240,16 +236,18 @@ export async function createGreenMile(canvas, A, opt = {}) {
     uFar: { value: 600 },
     uSunC: { value: new T.Color() },
     uSunD: { value: new T.Vector3() },
+    uLamps: { value: Array.from({ length: 8 }, () => new T.Vector4()) },
   };
 
   // ---- every material reads the same air, and at night the same lamps
   const GLSL =
-    `uniform float uTime,uNight,uFar;uniform vec3 uFog,uSunC,uSunD;varying vec3 vGW;${PATH}
+    `uniform float uTime,uNight,uFar;uniform vec3 uFog,uSunC,uSunD;uniform vec4 uLamps[8];varying vec3 vGW;${PATH}
   float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float vns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hsh(i),hsh(i+vec2(1,0)),f.x),mix(hsh(i+vec2(0,1)),hsh(i+vec2(1,1)),f.x),f.y);}
-  vec3 lamps(vec3 P,vec3 N){if(uNight<.01)return vec3(0.);float s=-P.z,b=1.-ss(340.,356.,s),w=ss(150.,156.,s)*(1.-ss(204.,212.,s))+ss(350.,358.,s);vec3 c=vec3(0.);
+  vec3 lamps(vec3 P,vec3 N){if(uNight<.01)return vec3(0.);float s=-P.z,b=ss(36.,46.,s)*(1.-ss(340.,356.,s)),w=ss(150.,156.,s)*(1.-ss(204.,212.,s))+ss(350.,358.,s);vec3 c=vec3(0.);
     if(b>0.)for(int j=-1;j<2;j++){float q=(floor(s/22.)+float(j)+.5)*22.;vec3 L=vec3(pathX(q)-2.2,deckY(q)+4.35,-q)-P;float d=dot(L,L);c+=vec3(1.,.74,.46)*max(0.,dot(N,L)/sqrt(d)*.72+.28)*88./(d+7.)*b;}
     if(w>0.){float a=dpx(s),lat=(P.x-pathX(s))/sqrt(1.+a*a),h=P.y-deckY(s);float e=1.-ss(${END}.,${END + 14}.,s);for(int k=0;k<2;k++){float sd=k==0?-1.:1.;vec2 L=vec2(sd*2.32-lat,.98-h);float d=dot(L,L);c+=vec3(1.,.62,.3)*max(0.,dot(N.xy,L)/sqrt(d)*.6+.4)*1.5/(d+.3)*w*e;}}
+    c+=vec3(.21,.19,.2)*(.6+.4*N.y)*(1.-ss(20.,44.,s));if(s<60.)for(int k=0;k<8;k++){vec4 q=uLamps[k];if(q.w<=0.)continue;vec3 L=q.xyz-P;float d=dot(L,L);c+=vec3(1.,.72,.44)*max(0.,dot(N,L)/sqrt(d)*.66+.34)*q.w/(d+.6+q.w*.08);}
     return c*uNight;}`.replace(
       "vec3 lamps",
       "float dpx(float s){return (pathX(s+.1)-pathX(s-.1))/.2;}\n  vec3 lamps",
@@ -318,13 +316,35 @@ export async function createGreenMile(canvas, A, opt = {}) {
   const pool = (name, geo, mat, o = {}) => {
     pools[name] = { geo, mat, o, m: [], c: [], a: [] };
   };
+  let old = true; // while the Green Bridge scene is built, whatever falls inside the first part is left out
   const put = (name, m, c, a) => {
     const p = pools[name];
+    if (old && -m.elements[14] < FROM) return;
     p.m.push(m);
     p.c.push(c || null);
     if (a) p.a.push(...a);
   };
   const lods = [];
+  // metres after which small things are left out: they would be thinner than a pixel there
+  const FAR = {
+    picket: 150,
+    flare: 130,
+    post: 170,
+    grass: 120,
+    reed: 170,
+    lotus: 160,
+    litter: 45,
+    hwin: 170,
+    ac: 130,
+    tank: 260,
+    benchW: 120,
+    benchF: 120,
+    bin: 140,
+    egret: 170,
+    egretD: 80,
+    leg: 240,
+    beam: 240,
+  };
   const flush = () =>
     Object.entries(pools).forEach(([n, p]) => {
       if (!p.m.length || p.done) return;
@@ -334,9 +354,16 @@ export async function createGreenMile(canvas, A, opt = {}) {
       p.m.forEach((m, i) => {
         const k = p.o.whole
           ? 0
-          : Math.floor(-m.elements[14] / sz) +
-            "," +
-            (m.elements[12] >= 34 ? 1 : m.elements[12] <= -34 ? -1 : 0);
+          : m.block ||
+            // cards that never turn into full trees do not need small blocks
+            (/^(rain|wide|small)I/.test(n) &&
+              Math.abs(m.elements[12]) >= 34 &&
+              Math.floor(-m.elements[14] / 260) +
+                "," +
+                Math.sign(m.elements[12])) ||
+            Math.floor(-m.elements[14] / sz) +
+              "," +
+              (m.elements[12] >= 34 ? 1 : m.elements[12] <= -34 ? -1 : 0);
         (groups[k] = groups[k] || []).push(i);
       });
       Object.values(groups).forEach((ids) => {
@@ -362,6 +389,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
         im.receiveShadow = p.o.recv !== false;
         if (p.o.depth) im.customDepthMaterial = p.o.depth;
         im.userData.noMirror = !!p.o.noMirror;
+        im.userData.far = p.o.far || FAR[n];
         {
           const q = n.match(/^(rain|wide|small)(L|W|I)/);
           if (q) {
@@ -371,6 +399,10 @@ export async function createGreenMile(canvas, A, opt = {}) {
               (k) => groups[k] === ids,
             );
             im.userData.z = [Math.min(...z), Math.max(...z)];
+            if (im.userData.key[0] === "F") {
+              const x = ids.map((id) => p.m[id].elements[12]);
+              im.userData.x = [Math.min(...x), Math.max(...x)];
+            }
             lods.push(im);
           }
         }
@@ -383,6 +415,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
     x.receiveShadow = o.recv !== false;
     x.castShadow = !!o.cast;
     x.userData.noMirror = !!o.noMirror;
+    g.computeBoundingSphere();
+    const { radius } = g.boundingSphere;
+    x.userData.far = o.far || (radius < 20 ? 80 + radius * 100 : 0);
     scene.add(x);
     return x;
   };
@@ -451,7 +486,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
       key: "deck",
       color: `float s=-vGW.z,a=dpx(s),lat=(vGW.x-pathX(s))/sqrt(1.+a*a);float grit=dot(diffuseColor.rgb,vec3(.6,.3,.1))/.1;float park=step(150.,s);
     float aw=fwidth(lat)+.004,az=fwidth(s)+.004;vec3 g=${RUB([0.036, 0.108, 0.064])},c=g;
-    float w1=.5+.35*sin(lat*1.3+s*.05);float red=smoothstep(44.-w1*9.,44.-w1*9.+.05,s)*(1.-smoothstep(76.+w1*7.,76.+w1*7.+.05,s));c=mix(c,${RUB([0.26, 0.06, 0.055])},red);
+    float w1=.5+.35*sin(lat*1.3+s*.05);float red=1.-smoothstep(62.+w1*7.,62.+w1*7.+.05,s);c=mix(c,${RUB([0.42, 0.088, 0.105])},red);
     float lil=smoothstep(.0,.05,s-76.-w1*7.)*(1.-smoothstep(0.,.05,s-98.+w1*8.));c=mix(c,${RUB([0.27, 0.19, 0.44])},lil);
     float az2=max(aw,az);float gA=1.-smoothstep(.25,1.1,az2*120.),gB=1.-smoothstep(.25,1.1,az2*55.);vec2 gp=vGW.xz+vec2(0.,vGW.y);mat2 gr1=mat2(.8,.6,-.6,.8),gr2=mat2(.34,.94,-.94,.34);float g1=clamp((vns(gr1*gp*150.)*.5+vns(gr2*gp*97.)*.5-.5)*2.2+.5,0.,1.),g2=clamp((vns(gr2*gp*74.)*.6+vns(gr1*gp*51.)*.4-.5)*2.3+.5,0.,1.);c*=1.+(g1-.5)*.75*gA+(g2-.5)*.4*gB;c=mix(c,vec3(.3,.32,.3),smoothstep(.86,.97,g2)*.35*gB);c*=1.-.22*smoothstep(.55,.8,vns(vGW.xz*vec2(1.6,.35)+7.))-.16*smoothstep(1.2,2.1,abs(lat+.1));float mot=.82+.36*vns(vGW.xz*vec2(.7,.35))*.6+.2*vns(vGW.xz*3.1)*.6;c*=mix(1.,grit,.55)*mot;
     float yl=smoothstep(aw,0.,abs(lat+2.12)-.075);c=mix(c,${RUB([0.72, 0.42, 0.03])}*(.8+.3*vns(vGW.xz*4.)),yl);
@@ -472,8 +507,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
         [-2.9, 0],
         [2.9, 0],
       ],
-      S0,
-      END,
+      FROM,
+      TIP,
       { step: 0.75, edge },
     ),
     deckMat,
@@ -490,8 +525,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
     });
   [granite, conc, steelDark].forEach((m) => (m.side = T.DoubleSide));
   [
-    [S0, T0 - 6],
-    [T1, END],
+    [FROM, T0 - 6],
+    [T1, TIP],
   ].forEach(([a, b]) => {
     plain(
       sweep(
@@ -526,7 +561,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
   });
   // planted granite trough on the right of the bridge, low kerb on the left
   [
-    [S0, 86],
+    [FROM, 86],
     [130, B1 - 8],
   ].forEach(([a, b]) =>
     plain(
@@ -570,7 +605,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
         [-2.9, 0.12],
         [-2.9, 0],
       ],
-      S0,
+      FROM,
       B1,
     ),
     granite,
@@ -582,12 +617,12 @@ export async function createGreenMile(canvas, A, opt = {}) {
     steel,
     { cast: true, noMirror: true },
   );
-  for (let s = S0; s < B1; s += 0.155) {
+  for (let s = FROM; s < B1; s += 0.155) {
     put("picket", D(s, -2.78, 0));
     if (s < 144.6) put("picket", D(s, 3, 0));
   }
   plain(
-    join([tube(-2.78, 0.16, 0.02, S0, B1), tube(3, 0.16, 0.02, S0, 144.6)]),
+    join([tube(-2.78, 0.16, 0.02, FROM, B1), tube(3, 0.16, 0.02, FROM, 144.6)]),
     steel,
     { noMirror: true },
   );
@@ -657,7 +692,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     });
   };
   const led = Object.assign(lampMat(0xffa65a, 0.02, 5), { side: T.DoubleSide }),
-    ends = END - 4;
+    ends = TIP - WHITE;
   pale.side = steelDark.side = T.DoubleSide;
   pool(
     "post",
@@ -702,48 +737,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
       put("pier", M(s, 0, 0.4, { sy: dy(s) - 1.6 }));
       put("cap", D(s, 0, -0.92));
     }
-  for (let s = 356; s < END; s += 9) {
+  for (let s = 356; s < TIP; s += 9) {
     [-1.5, 1.5].forEach((l) => put("leg", M(s, l, -0.02, { sy: dy(s) - 0.6 })));
     put("beam", D(s, 0, -0.7));
-  }
-  // the lookout over the lake
-  {
-    const c = P(END, 0, 0),
-      y = dy(END),
-      g = [];
-    const ring = (r, yy, t) => {
-      const a0 = Math.PI * 0.5 + 0.42,
-        a1 = Math.PI * 2.5 - 0.42;
-      g.push(
-        new T.TorusGeometry(r, t, 6, 72, a1 - a0)
-          .rotateZ(a0 - Math.PI)
-          .rotateX(Math.PI / 2)
-          .rotateY(-Math.PI / 2 + Math.atan(-dpx(END)) + Math.PI / 2)
-          .translate(c.x, y + yy, c.z),
-      );
-    };
-    [1.12, 0.6, 0.12].forEach((h, i) => ring(6, h, i ? 0.014 : 0.045));
-    plain(join(g), steelDark, { cast: true });
-    const top = new T.CircleGeometry(6.15, 64)
-      .rotateX(-Math.PI / 2)
-      .translate(c.x, y - 0.006, c.z);
-    plain(top, std({ map: tex.pla_d, color: 0x8d8a83, roughness: 0.85 }));
-    plain(cyl(6.15, 0.5, 64, c.x, y - 0.27, c.z), steelDark, { cast: true });
-    for (let i = 0; i < 280; i++) {
-      const a = (i / 280) * Math.PI * 2,
-        x = c.x + Math.cos(a) * 6,
-        z = c.z + Math.sin(a) * 6;
-      if (z > c.z + 5.2) continue;
-      put("flare", W(x, y, z, { ry: -a, rz: -0.1 }));
-      if (i % 14 === 0) put("post", W(x, y, z, { ry: -a }));
-    }
-    for (let i = 0; i < 6; i++)
-      put(
-        "leg",
-        W(c.x + Math.cos(i * 1.05) * 4, -0.02, c.z + Math.sin(i * 1.05) * 4, {
-          sy: y - 0.4,
-        }),
-      );
   }
   await tick(0.56);
 
@@ -847,18 +843,17 @@ export async function createGreenMile(canvas, A, opt = {}) {
         noMirror: w.branch,
       }),
     );
-    trees[k] = (m, c) => {
+    trees[k] = (m, c, full) => {
       const e = m.elements,
         x = e[12],
         z = e[14];
       const sy = Math.hypot(e[4], e[5], e[6]),
         sx = Math.hypot(e[0], e[1], e[2]);
-      put(
-        k + "I" + (R() < 0.5 ? 0 : 1),
-        W(x, e[13], z, { sx: sx * (R() < 0.5 ? -1 : 1), sy, sz: 1 }),
-        c,
-      );
-      if (Math.abs(x) < 34 && -z < END + 20) {
+      const kind = k + "I" + (R() < 0.5 ? 0 : 1),
+        card = W(x, e[13], z, { sx: sx * (R() < 0.5 ? -1 : 1), sy, sz: 1 });
+      card.block = m.block;
+      put(kind, card, c);
+      if (full ?? (Math.abs(x) < 34 && -z < END + 20)) {
         put(k + "L", m, c);
         j.wood.forEach((w, i) => put(k + "W" + i, m));
       }
@@ -958,7 +953,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
   const LEAFC = ["#ffffff", "#e9f7c4", "#cfe6b0", "#fff3b8", "#d9efce"].map(
     (c) => new T.Color(c),
   );
-  const tree = (k, m, c) => trees[k](m, c || pick(LEAFC));
+  const tree = (k, m, c, full) => trees[k](m, c || pick(LEAFC), full);
   // rain trees shade the bridge from both sides, except over the expressway; some stand tall enough to arch over it
   const clear = (s, m = 30) => s > XW - m && s < XW + m;
   pool(
@@ -1364,9 +1359,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
         "{float w=vns(vGW.xz*.13)*.6+vns(vGW.xz*.7)*.4;diffuseColor.rgb*=mix(vec3(.5,.55,.32),vec3(.95),smoothstep(.35,.6,w));}",
     },
   );
-  plain(flat(-420, 9, -120, 68, 0.35, 0.2), yard);
+  plain(flat(-420, 9, GROUND, 68, 0.35, 0.2), yard);
   plain(flat(-9, 9, 68, XW - 19, 0.35, 0.2), yard);
-  plain(flat(9, 420, -120, -20, 0.35, 0.2), yard);
   plain(flat(-9, 9, XW + 19, 166, 0.35, 0.2), yard);
   const lawn = std(
     { map: tex.gra_d, normalMap: tex.gra_n, roughness: 0.95 },
@@ -1378,7 +1372,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     },
   );
   plain(flat(-420, 420, 166, LAND, 0.35, 0.2), lawn);
-  plain(flat(9, 420, -20, XW - 19, 0.35, 0.2), lawn);
+  plain(flat(9, 420, GROUND, XW - 19, 0.35, 0.2), lawn);
   plain(flat(-420, -9, 68, XW - 19, 0.35, 0.2), lawn);
   [
     [-420, -9],
@@ -1898,14 +1892,14 @@ export async function createGreenMile(canvas, A, opt = {}) {
   pool("pylon", pylon, steel, { cast: true, whole: true });
   const PY = [
     [-32, 5.6],
-    [34, 5.4],
+    [64, 5.4],
     [84, 5.8],
     [140, 5.6],
   ];
   PY.forEach(([s, l]) => put("pylon", M(s, l, 0.3)));
   {
     const w = [];
-    for (let i = 0; i < 3; i++)
+    for (let i = 1; i < 3; i++)
       [-3.1, 3.1].forEach((o) =>
         [16.9, 20.4, 23.9].forEach((y) => {
           const a = P(PY[i][0], PY[i][1] + o, y + 0.3),
@@ -3132,7 +3126,63 @@ export async function createGreenMile(canvas, A, opt = {}) {
         truck: true,
       },
     };
+    // a motorcycle and its rider: 1 is the shirt, 2 the helmet
+    const bike = (fine) => {
+      const out = [],
+        add = (g, m) => {
+          const q = g.index ? g.toNonIndexed() : g;
+          q.deleteAttribute("uv");
+          q.setAttribute(
+            "aM",
+            new T.Float32BufferAttribute(
+              new Float32Array(q.attributes.position.count).fill(m),
+              1,
+            ),
+          );
+          out.push(q);
+        };
+      for (const z of [-0.64, 0.62])
+        add(
+          fine
+            ? new T.CylinderGeometry(0.28, 0.28, 0.1, 14)
+                .rotateZ(Math.PI / 2)
+                .translate(0, 0.28, z)
+            : box(0.1, 0.52, 0.5, 0, 0.28, z),
+          3,
+        );
+      add(box(0.28, 0.34, 0.86, 0, 0.55, 0.22), 0);
+      add(bar([0, 0.36, -0.12], [0, 0.42, -0.42], 0.3, 0.08), 3);
+      add(bar([0, 0.4, -0.62], [0, 0.78, -0.42], 0.34, 0.16), 0);
+      add(box(0.25, 0.1, 0.72, 0, 0.77, 0.24), 3);
+      add(box(0.2, 0.09, 0.05, 0, 0.66, 0.68), 5);
+      add(box(0.2, 0.13, 0.05, 0, 0.84, -0.6), 6);
+      add(box(0.2, 0.15, 0.02, 0, 0.46, 0.74), 8);
+      add(box(0.6, 0.05, 0.05, 0, 0.99, -0.46), 3);
+      add(
+        new T.CylinderGeometry(0.21, 0.17, 0.56, fine ? 10 : 5)
+          .scale(1, 1, 0.68)
+          .rotateX(-0.12)
+          .translate(0, 1.12, 0.12),
+        1,
+      );
+      add(
+        new T.SphereGeometry(0.15, fine ? 12 : 6, fine ? 8 : 4).translate(
+          0,
+          1.55,
+          0.04,
+        ),
+        2,
+      );
+      for (const q of [-1, 1]) {
+        add(bar([q * 0.22, 1.33, 0.1], [q * 0.27, 1.02, -0.42], 0.1), 1);
+        add(bar([q * 0.11, 0.86, 0.2], [q * 0.2, 0.78, -0.2], 0.15), 3);
+        add(bar([q * 0.2, 0.8, -0.2], [q * 0.17, 0.36, -0.14], 0.12), 3);
+      }
+      add(box(0.56, 0.012, 1.5, 0, 0.018, 0), 9);
+      return mergeGeometries(out);
+    };
     const make = (k, fine) => {
+      if (k === "bike") return bike(fine);
       const S = SHAPE[k],
         out = [],
         add = (g, m) => {
@@ -3367,7 +3417,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
         ["#f0a51c", "#f0a51c"],
         ["#2468b0", "#2468b0"],
       ].map((c) => c.map(C));
-    const SPAN = 1120,
+    const SPAN = 1120;
+    const roads = [{ s: XW, show: 560, span: SPAN }],
       list = [],
       half = { sedan: 2.3, suv: 2.4, pickup: 2.7, van: 2.5, truck: 3 };
     for (const dir of [1, -1])
@@ -3418,11 +3469,84 @@ export async function createGreenMile(canvas, A, opt = {}) {
             c1,
             c2,
             taxi,
+            road: roads[0],
           });
         }
         list.push(...row);
       });
-    const nK = Object.keys(SHAPE),
+    // Rama IV, Wireless Road and the car park beside it
+    const car = (
+      road,
+      dir,
+      v,
+      at,
+      z,
+      kind = pick(["sedan", "sedan", "suv", "suv", "pickup", "van"]),
+    ) => {
+      const taxi = v > 0 && kind === "sedan" && R() < 0.4,
+        t = pick(TAXI),
+        c1 = taxi ? t[0] : pick(PLAIN);
+      list.push({
+        dir,
+        v,
+        kind,
+        at,
+        z,
+        c1,
+        c2: taxi ? t[1] : kind === "bike" ? pick(SHIRT) : c1,
+        taxi,
+        road,
+      });
+      return half[kind] || 1;
+    };
+    const SHIRT = [
+      "#1d4fa8",
+      "#17181a",
+      "#17181a",
+      "#1c8f4a",
+      "#e07a1c",
+      "#c9c4ba",
+      "#7a2030",
+    ].map(C);
+    FRONT_ROADS.forEach((f) => {
+      const road = { show: 300, span: SPAN, ...f };
+      roads.push(road);
+      // Wireless Road: every lane its own pace, bumper to bumper on the way out, motorcycles between the lanes
+      [
+        [1, f.south],
+        [-1, f.north],
+      ].forEach(([dir, lanes]) =>
+        lanes?.forEach(([a, v, short, long]) => {
+          let at = rr(0, 6);
+          while (at < road.span - 7) {
+            const h = car(
+              road,
+              dir,
+              v,
+              at + 2.7,
+              -(f.s + dir * a) + rr(-0.1, 0.1),
+            );
+            at += h * 2 + 0.5 + rr(short, long);
+          }
+        }),
+      );
+      f.bikes?.forEach(([a, dir, v, short, long]) => {
+        for (let at = rr(0, 9); at < road.span - 5; at += rr(short, long))
+          car(road, dir, v, at, -(f.s + dir * a) + rr(-0.12, 0.12), "bike");
+      });
+      for (const dir of f.lanes ? [1, -1] : [])
+        f.lanes.forEach((a, i) => {
+          const v = 9 - i * 1.2;
+          for (let at = rr(0, 12); at < SPAN - 14; at += rr(9, 26))
+            car(road, dir, v, at, -(f.s + dir * a) + rr(-0.2, 0.2));
+        });
+      const lot = { s: f.s, show: 200, span: SPAN };
+      if (f.parked) roads.push(lot);
+      f.parked?.forEach(([x, s, dir]) =>
+        car(lot, dir, 0, x * dir + SPAN / 2, -s),
+      );
+    });
+    const nK = [...Object.keys(SHAPE), "bike"],
       sets = {};
     nK.forEach((k) => {
       const n = list.filter((c) => c.kind === k).length;
@@ -3459,28 +3583,38 @@ export async function createGreenMile(canvas, A, opt = {}) {
       ],
       fw = new T.Vector3();
     seed = keep;
-    return (t, on) => {
+    /** `gone` is how far behind the camera a road may be before its cars are left out. */
+    return (t, gone) => {
+      let any = false;
+      for (const r of roads) {
+        const ahead = r.s + camera.position.z;
+        r.on = ahead > -gone && ahead < 260;
+        any ||= r.on;
+      }
       Object.values(sets).forEach((m) => {
         m.count = 0;
-        m.visible = on;
+        m.visible = any;
       });
-      if (!on) return;
+      if (!any) return;
       camera.getWorldDirection(fw);
       const e = camera.position;
       for (const c of list) {
-        const x = (((c.at + t * c.v) % SPAN) - SPAN / 2) * c.dir,
+        if (!c.road.on) continue;
+        const { span, shift } = c.road,
+          x = (((c.at + t * c.v) % span) - span / 2) * c.dir,
+          z = shift ? c.z - shift(x) * c.dir : c.z,
           dx = x - e.x,
-          dz = c.z - e.z,
+          dz = z - e.z,
           d = Math.hypot(dx, dz),
           front = dx * fw.x + dz * fw.z;
-        if (front < -9 || front < d * 0.42 - 9) continue;
-        let m = sets[c.kind + (d < 85 ? 1 : 0)];
+        if (front < -9 || front < d * 0.42 - 9 || d > c.road.show) continue;
+        let m = sets[c.kind + (d < (c.road.fine || 85) ? 1 : 0)];
         if (m.count >= m.instanceMatrix.count) m = sets[c.kind + 0];
         const i = m.count++,
           M4 = rot[c.dir > 0 ? 0 : 1];
         M4.elements[12] = x;
         M4.elements[13] = 0.41;
-        M4.elements[14] = c.z;
+        M4.elements[14] = z;
         M4.toArray(m.instanceMatrix.array, i * 16);
         const a = m.geometry.attributes.aP.array,
           b = m.geometry.attributes.aQ.array,
@@ -3804,6 +3938,56 @@ export async function createGreenMile(canvas, A, opt = {}) {
     seed = keep;
     return { blade, birds, uEye };
   })();
+  await tick(0.77);
+  old = false;
+  taken.splice(0, Infinity, ...taken.filter((t) => -t[1] > FROM)); // free the ground of what was left out
+  const reseed = (n) => ([n, seed] = [seed, n])[0];
+  const front = buildFront({
+    tex,
+    std,
+    lampMat,
+    pools,
+    pool,
+    put,
+    plain,
+    sweep,
+    flat,
+    tree,
+    tower,
+    free,
+    M,
+    D,
+    W,
+    P,
+    box,
+    cyl,
+    join,
+    bar,
+    tuftGeo,
+    led,
+    mats: { steel, steelDark, conc, lawn, corr },
+    random: { R, rr, pick, reseed },
+  });
+  buildLake({
+    tex,
+    std,
+    lampMat,
+    pools,
+    pool,
+    put,
+    plain,
+    tree,
+    W,
+    box,
+    cyl,
+    join,
+    bar,
+    tuftGeo,
+    led,
+    bankX,
+    mats: { steel, steelDark, conc },
+    random: { R, rr, pick, reseed },
+  });
   flush();
   await tick(0.8);
 
@@ -3821,7 +4005,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
         vbody: "vMir=uMirrorM*vec4(vGW,1.);",
         fhead: "uniform sampler2D uMirror;varying vec4 vMir;",
         color:
-          "float weed=smoothstep(.56,.7,vns(vGW.xz*.17)*.55+vns(vGW.xz*.6)*.3+vns(vGW.xz*3.)*.15)*(1.-ss(470.,500.,-vGW.z));diffuseColor.rgb=mix(diffuseColor.rgb*.55,vec3(.1,.15,.035)*(.6+.8*vns(vGW.xz*14.)),weed*.85);",
+          "float weed=smoothstep(.56,.7,vns(vGW.xz*.17)*.55+vns(vGW.xz*.6)*.3+vns(vGW.xz*3.)*.15)*(vGW.z>0.?.25:1.-ss(470.,500.,-vGW.z));diffuseColor.rgb=mix(diffuseColor.rgb*.55,vec3(.1,.15,.035)*(.6+.8*vns(vGW.xz*14.)),weed*.85);",
         frag: (f) =>
           f.replace(
             "#include <opaque_fragment>",
@@ -3834,6 +4018,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
   );
   water.receiveShadow = true;
   scene.add(water);
+  const pond = new T.Mesh(flat(...FRONT_POND, 0, 1), water.material);
+  pond.receiveShadow = true;
+  scene.add(pond);
 
   // ---- people
   const loader = new GLTFLoader(),
@@ -4481,10 +4668,15 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       samples: 0,
     });
   mirror.tex.value = rt.texture;
-  const skip = [];
+  const skip = [],
+    small = [];
   scene.traverse((o) => {
-    if (o.userData.noMirror || o === water) skip.push(o);
+    if (o.userData.lod) return;
+    if (o.userData.noMirror || o === water || o === pond) skip.push(o);
+    if (o.userData.far) small.push(o);
   });
+  skip.push(runner, ...crowd.map((k) => k.g)); // the rail hides them from the water
+  let mirrorAge = 9;
   const reflect = () => {
     mcam.projectionMatrix.copy(camera.projectionMatrix);
     mcam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
@@ -4501,11 +4693,17 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       .multiply(mcam.projectionMatrix)
       .multiply(mcam.matrixWorldInverse);
     skip.forEach((o) => ((o.userData.v = o.visible), (o.visible = false)));
+    // ripples hide the detail, so the mirror only needs the cards of the trees
+    lods.forEach((o) => {
+      o.userData.v = o.visible;
+      o.visible = o.userData.lod === "I";
+    });
     renderer.setRenderTarget(rt);
     renderer.clear();
     renderer.render(scene, mcam);
     renderer.setRenderTarget(null);
     skip.forEach((o) => (o.visible = o.userData.v));
+    lods.forEach((o) => (o.visible = o.userData.v));
   };
 
   let ratio = opt.ratio || Math.min(window.devicePixelRatio || 1, 1.5),
@@ -4531,7 +4729,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     aim = new T.Vector3();
   // How far left and right someone can go: kerb and planter on the bridge, white line on the track, rails on the skywalk
   const room = (s) =>
-    s < B1 - 6 ? [-2.05, 1.72] : [0.5 - half(s), half(s) - 0.5];
+    s > 4 && s < B1 - 6
+      ? [-2.05, s < FROM ? 1.55 : 1.72]
+      : [0.5 - half(s), half(s) - 0.5];
   const self = {
       s: 0,
       lat: -0.75,
@@ -4598,7 +4798,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       k.q = s + 6;
     } else if (!k.live) {
       if (!still && v > 0.3) k.wait -= dt;
-      if (k.wait > 0 || v <= 0.3 || s < 10 || s > END - 60) return away();
+      if (k.wait > 0 || v <= 0.3 || s < 10 - LEAD || s > END - 60)
+        return away();
       wear(MESSI_KITS[Math.random() < 0.5 ? 0 : 1]);
       k.live = true;
       k.q = s - 14;
@@ -4631,7 +4832,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         k.q = at;
       }
       if (k.v && k.dir > 0 && k.q > END - 11) k.dir = -1;
-      else if (k.v && k.dir < 0 && k.q < -26) k.dir = 1;
+      else if (k.v && k.dir < 0 && k.q < START + 12) k.dir = 1;
       if (k.dir * k.lane < 0 && k.v) k.lane = k.dir > 0 ? 1.3 : -1.8;
       if (!k.v) {
         const t = k.q > T0 - 8 && k.q < T1 + 6;
@@ -4641,7 +4842,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       }
       k.s = k.q;
       k.vs = k.v * k.dir;
-      k.on = k.q > -28 && k.q < END - 3;
+      k.on = k.q > START + 10 && k.q < TIP - 1;
       k.g.visible = k.on && k.q > s - (wide ? BACK : 6.5) && k.q < s + AHEAD;
       if (k.on && Math.abs(k.q - s) < 72)
         near.push({ s: k.q, lat: k.lat, v: k.vs, k });
@@ -4714,7 +4915,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           k.q > T0 && k.q < T1 && Math.abs(k.lat) > 2.9 ? 0.36 : dy(k.q),
         ),
       );
-      const bend = -Math.atan(dpx(k.q)),
+      const bend = hd(k.q),
         to = k.v
           ? bend +
             (k.dir > 0
@@ -4746,7 +4947,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   function frame(s, v, dt, still, look) {
     const yaw = look ? look.yaw : 0,
       pitch = look ? look.pitch : 0,
-      wide = Math.abs(yaw) > 0.35,
+      // on the bends of the park bridge the view swings round, as when someone drags it
+      wide = Math.abs(yaw) > 0.35 || Math.abs(hd(s)) > 0.3,
       hill = dy(s + 0.8) - dy(s - 0.8),
       slope = hill / 1.6;
     size();
@@ -4774,7 +4976,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     if (v < -0.35 && !still) self.turn = 0;
     else if (v > 0.35 || self.rest > 0.7 || still) self.turn = Math.PI;
     const drift = Math.atan(self.slip / Math.max(spd, 1)) * 0.85,
-      face = -Math.atan(dpx(s)) + self.turn - (self.turn ? drift : -drift);
+      face = hd(s) + self.turn - (self.turn ? drift : -drift);
     self.yaw = still ? face : swing(self.yaw, face, 1 - Math.exp(-dt * 7));
     runner.rotation.set(
       blend * clamp(slope * heading * 1.1, -0.05, 0.14),
@@ -4806,11 +5008,17 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         dy(c) + 1.78 + bob + (still ? 0 : Math.sin(time * 0.7) * 0.012),
       ),
     );
+    // look less far ahead where the path bends, so the runner stays in the picture
+    const reachAhead =
+      13 -
+      10 * ss(98 - LEAD, 111 - LEAD, s) * (1 - ss(183 - LEAD, 199 - LEAD, s));
     aim.copy(
       P(
-        s + 13,
+        s + reachAhead,
         lens.lat * 0.3 + 0.87 + (still ? 0 : Math.sin(time * 0.43) * 0.05),
-        dy(s + 13) + (tall ? 3.9 : 2.3),
+        dy(s + reachAhead) +
+          1.78 +
+          (((tall ? 3.9 : 2.3) - 1.78) * (reachAhead + back)) / (13 + back),
       ),
     );
     camera.position.copy(eye);
@@ -4845,7 +5053,11 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     }
     const fresh = still || shade++ % 2 === 0;
     if (fresh) {
-      const f = P(s + 34, 0, dy(s) - 1);
+      const f = P(s < 0 ? s : s + 34, 0, dy(s) - 1);
+      if (s < 0) {
+        f.x -= Math.sin(hd(s)) * 34;
+        f.z -= Math.cos(hd(s)) * 34;
+      }
       if (yaw) {
         const e = P(c, 0, dy(s) - 1);
         f.sub(e).applyAxisAngle(UP, yaw).add(e);
@@ -4858,23 +5070,42 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       sun.position.copy(f).addScaledVector(mode.sunDir, 80);
       sun.target.updateMatrixWorld();
     }
-    const showCars = s < XW + (wide ? 90 : 26);
-    traffic(still ? 0 : time, showCars);
+    traffic(still ? 0 : time, wide ? 90 : 31);
+    if (mode === MODES[1]) front.light(shared.uLamps.value, s, yaw);
     grade.uniforms.uT.value = still ? 0.3 : time % 10;
     grade.uniforms.uBlur.value = still ? 0 : clamp((spd - 3) / 16, 0, 1) * 0.1;
+    // Trees are cards beyond a distance, and small things are left out where they would be thinner than a pixel
+    const [gx, gz] = at(s),
+      gs = -gz,
+      gap = (v, [a, b]) => Math.max(a - v, v - b, 0);
     lods.forEach((o) => {
-      const [a, b] = o.userData.z,
-        near = a < s + lodAt && b > s - 40,
-        mid = o.userData.key.endsWith(",0");
-      const on = o.userData.lod === "I" ? !(near && mid) : near;
+      const { x, z, key, lod } = o.userData;
+      const near = x
+          ? Math.hypot(gap(gx, x), gap(gs, z)) < 52
+          : z[0] < gs + lodAt && z[1] > gs - 40,
+        mid = key.endsWith(",0");
+      const on = lod === "I" ? !(near && mid) : near;
       o.visible = on;
       o.userData.off = !on;
     });
+    small.forEach((o) => {
+      const { center, radius } = o.boundingSphere || o.geometry.boundingSphere;
+      o.visible =
+        Math.hypot(center.x - eye.x, center.z - eye.z) - radius <
+        o.userData.far;
+    });
     renderer.info.reset();
     renderer.shadowMap.needsUpdate = fresh;
-    const wet = s > 300;
-    water.visible = wet;
-    if (wet) reflect();
+    // the mirror and the shadows take turns, so no frame has to pay for both
+    const lake = s > 300;
+    water.visible = lake;
+    pond.visible = s < 200;
+    const keep = lake ? 2 : front.pondKeep(s, yaw);
+    mirrorAge++;
+    if (keep && (still || mirrorAge > 8 || (!fresh && mirrorAge >= keep))) {
+      reflect();
+      mirrorAge = 0;
+    }
     composer.render(dt);
     state.calls = renderer.info.render.calls;
     state.tris = renderer.info.render.triangles;
@@ -4906,7 +5137,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     CW = 0;
     // every 40 m, and the one short stretch with a shader of its own
     const spots = [348];
-    for (let s = 0; s <= END; s += 40) spots.push(s);
+    for (let s = -LEAD; s <= END; s += 40) spots.push(s);
     for (const [i, s] of spots.entries()) {
       for (const yaw of [0, Math.PI])
         frame(s, 0, 0.016, true, { yaw, pitch: 0 });
@@ -4928,7 +5159,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       const ms = [];
       for (let i = 0; i < 7; i++) {
         const t = performance.now();
-        frame(8, 0, 0, true);
+        frame(HEAVY, 0, 0, true);
         renderer.setRenderTarget(null);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // waits for the GPU
         if (i > 1) ms.push(performance.now() - t);
@@ -4936,13 +5167,14 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       return ms.sort((a, b) => a - b)[2];
     };
     const top = ratio;
-    if (top <= 1) return;
     const budget = 13,
       most = cost(top);
     if (most > budget) {
-      const least = cost(1); // time grows with the number of pixels, ratio squared
+      const least = top > 1 ? cost(1) : most; // time grows with the number of pixels, ratio squared
       const k = clamp((budget - least) / Math.max(most - least, 0.1), 0, 1);
       ratio = Math.sqrt(1 + k * (top * top - 1));
+      // a slow graphics chip gets a softer picture rather than a jerky run
+      if (least > 28) ratio = Math.max(0.7, Math.sqrt(28 / least));
     }
     CW = 0;
   }
@@ -4953,12 +5185,13 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     shade = 0;
   }
   size();
-  frame(0, 0, 0.016, true);
+  frame(-LEAD, 0, 0.016, true);
   await tick(1);
   state.self = self;
   state.lens = lens;
   return {
-    frame,
+    // outside this file metres count from the MRT exit
+    frame: (m, ...rest) => frame(m - LEAD, ...rest),
     setNight,
     state,
     camera,
