@@ -31,7 +31,7 @@ export const onCross = (x, z, more = 0) =>
 /** For the grass shader (c: the blade's x and z, ax = abs(c.x), m: its height): no grass on that footpath. */
 export const CROSS_MASK = `{float zz=-${CROSS.toFixed(1)}-(ax>3.?3.5*sin((ax-3.)/22.):0.);m*=max(step(.98,abs(c.y-zz)),step(${(-OUT[0]).toFixed(1)},-c.x)+step(${OUT[1].toFixed(1)},c.x));}`;
 
-/** The footpath over the second crossing, the same paving as the first: to merge with it, so both are one draw. */
+/** The footpath over the second crossing, in the same concrete as the paths at the first: branch.js merges it into theirs. */
 export const crossPath = () => {
   const pos = [],
     uv = [],
@@ -44,9 +44,10 @@ export const crossPath = () => {
     const first = i;
     for (let x = a; x <= b + 0.01; x += 2.5, i++) {
       const z = crossZ(x);
+      // across, then along: the concrete's slab joints run across the path every 3 m
       [z - 0.85, z + 0.85].forEach((zz) => {
-        pos.push(x, 0.366, zz);
-        uv.push(x * 0.4, zz * 0.4);
+        pos.push(x, 0.37, zz);
+        uv.push((zz - z) * 0.25, x * 0.25);
       });
       if (i > first)
         idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);

@@ -1,16 +1,20 @@
-// A side path at the zebra crossing of the Benjakitti track, off to the right as in a photograph of the real place, with a concrete
-// apron beside the track where people leave their bicycles. The run itself stays on the track; now and then a runner overtakes and
-// turns off into the side path, or comes out of it and joins the track. Here x and z are world metres; the track runs down -z at x = 0.
+// The paths at the first zebra crossing of the Benjakitti track, as in photographs of the real place: on the right a paved plaza
+// beside the track where people leave their bicycles, and a concrete path leading off it; on the left a concrete path that sweeps
+// back round a lawn. The run itself stays on the track; now and then a runner overtakes and turns off into the side path, or comes
+// out of it and joins the track. Here x and z are world metres; the track runs down -z at x = 0.
 import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { clamp } from "./path.js";
 
 export const JUNCTION = 263.2; // s of the crossing
 const EDGE = 2.9, // half the width of the track
-  WIDE = 1.55, // half the width of the side path
-  CURL = 3.5, // radius of its corners where it meets the track
-  BEND = 10.5, // it straightens out heading this many metres ahead for every 30 out
+  WIDE = 1.2, // half the width of the side path
+  CURL = 1.8, // radius of its corners where it meets the track
+  BEND = 6, // it heads a little ahead as it goes: this many metres for every 30 out
   OUT = 120, // where it is drawn to
-  PAD = [5.8, -275.5]; // the bicycle apron: out to x, ahead to z
+  // the plaza: to 10 m ahead of the crossing, its outer edge slanting from x0 out to x1 where it meets the path
+  PLAZA = { far: -273, x0: 5.2, x1: 7.2 },
+  LEFT = { back: 6, ease: 7, wide: 0.85, curl: 2, out: 95 }; // the path on the left: it sweeps back this far, so quickly
 const f = (v) => v.toFixed(3);
 
 /** z of the middle of the side path, x metres right of the track's middle */
@@ -30,18 +34,50 @@ const mouth = (x) => {
       : 0)
   );
 };
-/** On the side path or its apron, with `more` metres to spare. */
+/** z of the plaza's ahead edge at x: straight across to x0, then slanting in to meet the path at x1 */
+const plazaZ = (x) => {
+  const t = clamp((x - PLAZA.x0) / (PLAZA.x1 - PLAZA.x0), 0, 1);
+  return PLAZA.far + (mid(PLAZA.x1) - mouth(PLAZA.x1) - PLAZA.far) * t;
+};
+/** On the side path or the plaza, with `more` metres to spare. */
 export const onBranch = (x, z, more = 0) =>
   x > EDGE - more &&
   x < OUT + more &&
   (Math.abs(z - mid(x)) < mouth(x) + more ||
-    (x < PAD[0] + more && z > PAD[1] - more && z < -JUNCTION + more));
+    (x < PLAZA.x1 + more && z > plazaZ(x) - more && z < -JUNCTION + more));
+
+/** The path on the left: z of its middle, and half its width measured along z, at x (negative) */
+const leftD = (x) => Math.max(0, -x - EDGE);
+const leftZ = (x) =>
+  -JUNCTION + LEFT.back * (1 - Math.exp(-leftD(x) / LEFT.ease));
+const leftW = (x) => {
+  const d = leftD(x),
+    sl = (LEFT.back / LEFT.ease) * Math.exp(-d / LEFT.ease);
+  return (
+    LEFT.wide * Math.hypot(1, sl) +
+    (d < LEFT.curl
+      ? LEFT.curl -
+        Math.sqrt(Math.max(0, LEFT.curl ** 2 - (LEFT.curl - d) ** 2))
+      : 0)
+  );
+};
+/** On the path on the left, with `more` metres to spare. */
+export const onLeft = (x, z, more = 0) =>
+  x < -EDGE + more &&
+  x > -LEFT.out - more &&
+  Math.abs(z - leftZ(x)) < leftW(x) + more;
+/** For the grass shader (c: the spot, ax = abs(c.x), m goes to 0 on the paving): no grass on the path on the left. */
+export const LEFT_MASK = `{float d=max(-c.x-${f(EDGE)},0.),e=exp(-d/${f(LEFT.ease)}),sl=${f(LEFT.back / LEFT.ease)}*e,zc=${f(-JUNCTION)}+${f(LEFT.back)}*(1.-e),fw=${f(LEFT.wide)}*sqrt(1.+sl*sl)+(d<${f(LEFT.curl)}?${f(LEFT.curl)}-sqrt(max(0.,${f(LEFT.curl ** 2)}-(${f(LEFT.curl)}-d)*(${f(LEFT.curl)}-d))):0.);m*=max(step(fw+.13,abs(c.y-zc)),step(${f(-EDGE)},c.x)+step(${f(LEFT.out)},-c.x));}`;
 /** For the grass shader: c is the spot, m goes to 0 on the paving. */
 export const BRANCH_MASK = `{float bd=c.x-${f(EDGE)},bq=bd/30.,bs=sqrt(1.+bq*bq),bz=${f(-JUNCTION)}-${f(BEND)}*(bs-1.),bl=${f(BEND / 30)}*bq/bs,bc=max(bd,0.);
 float bw=${f(WIDE)}*sqrt(1.+bl*bl)+(bc<${f(CURL)}?${f(CURL)}-sqrt(max(0.,${f(CURL * CURL)}-(${f(CURL)}-bc)*(${f(CURL)}-bc))):0.);
-m*=1.-step(0.,bd)*step(c.x,${f(OUT)})*step(abs(c.y-bz),bw+.15);m*=1.-step(0.,bd)*step(c.x,${f(PAD[0] + 0.15)})*step(${f(PAD[1] - 0.15)},c.y)*step(c.y,${f(-JUNCTION)});}`;
+m*=1.-step(0.,bd)*step(c.x,${f(OUT)})*step(abs(c.y-bz),bw+.15);
+float pz=${f(PLAZA.far)}+${f(mid(PLAZA.x1) - mouth(PLAZA.x1) - PLAZA.far)}*clamp((c.x-${f(PLAZA.x0)})/${f(PLAZA.x1 - PLAZA.x0)},0.,1.);m*=1.-step(0.,bd)*step(c.x,${f(PLAZA.x1 + 0.15)})*step(pz-.15,c.y)*step(c.y,${f(-JUNCTION)});}`;
 
-/** The paving, the bicycles and their racks, two lamps and a bench. */
+/**
+ * The paving on both sides (and `extra` paths in the same concrete, all one draw), the bicycles and their racks, the lamps,
+ * a bench, a bollard and a sign at the mouth of the path on the left, and stakes for young trees (put by the scene: "stake").
+ */
 export function buildBranchPath({
   tex,
   std,
@@ -53,15 +89,17 @@ export function buildBranchPath({
   bar,
   steel,
   steelDark,
+  extra = [],
 }) {
   const Y = 0.37;
   const pos = [],
     uv = [],
     idx = [];
-  // slices across the path, closer together round the corners; the apron is the ahead side of the first few
-  const xs = [];
+  // slices across the path, closer together round the corners; the plaza is the ahead side of the first few
+  const xs = [PLAZA.x0, PLAZA.x1];
   for (let x = EDGE - 0.3; x < EDGE + CURL; x += 0.25) xs.push(x);
   for (let x = EDGE + CURL; x <= OUT; x += 1.5) xs.push(x);
+  xs.sort((a, b) => a - b);
   let run = 0,
     last = xs[0];
   const slice = (x, ahead) => {
@@ -77,13 +115,13 @@ export function buildBranchPath({
     });
     if (n) idx.push(n - 2, n - 1, n, n - 1, n + 1, n);
   };
-  for (const x of xs) {
-    if (x > PAD[0] && last <= PAD[0]) {
-      slice(PAD[0], PAD[1]);
-      slice(PAD[0], mid(PAD[0]) - mouth(PAD[0]));
-    }
-    slice(x, x < PAD[0] ? PAD[1] : mid(x) - mouth(x));
-  }
+  for (const x of xs)
+    slice(
+      x,
+      x <= PLAZA.x1
+        ? Math.min(plazaZ(x), mid(x) - mouth(x))
+        : mid(x) - mouth(x),
+    );
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
@@ -95,8 +133,42 @@ export function buildBranchPath({
     ),
   );
   g.setIndex(idx);
+  // the path on the left, slices along x in the same order so its faces point up too
+  const lp = [],
+    lu = [],
+    li = [];
+  {
+    const lx = [];
+    for (let x = -LEFT.out; x < -EDGE - LEFT.curl; x += 1.5) lx.push(x);
+    for (let x = -EDGE - LEFT.curl; x <= -EDGE + 0.3; x += 0.25) lx.push(x);
+    let r = 0,
+      px = lx[0];
+    lx.forEach((x, i) => {
+      r += Math.hypot(x - px, leftZ(x) - leftZ(px));
+      px = x;
+      const c = leftZ(x),
+        w = leftW(x);
+      [c - w, c + w].forEach((z) => {
+        lp.push(x, Y, z);
+        lu.push((z - c) * 0.25, r * 0.25);
+      });
+      const n = i * 2;
+      if (i) li.push(n - 2, n - 1, n, n - 1, n + 1, n);
+    });
+  }
+  const left = new T.BufferGeometry();
+  left.setAttribute("position", new T.Float32BufferAttribute(lp, 3));
+  left.setAttribute("uv", new T.Float32BufferAttribute(lu, 2));
+  left.setAttribute(
+    "normal",
+    new T.Float32BufferAttribute(
+      lp.map((_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
+  left.setIndex(li);
   plain(
-    g,
+    mergeGeometries([g, left, ...extra]),
     std(
       {
         map: tex.pla_d,
@@ -106,9 +178,11 @@ export function buildBranchPath({
       },
       {
         key: "branch",
-        // light concrete in slabs three metres long, worn darker here and there
-        color:
-          "{vec2 q=vMapUv*4.;float av=fwidth(q.y)+.004,far=1.-smoothstep(.06,.3,av);vec3 c=diffuseColor.rgb;c*=.9+.14*vns(vGW.xz*.5)+.07*vns(vGW.xz*3.7);c=mix(c,c*vec3(.82,.81,.77),smoothstep(.55,.8,vns(vGW.xz*.35+5.))*.55);float d=abs(fract(q.y/3.+.5)-.5)*3.;c*=1.-.38*(1.-smoothstep(.012,.012+av,d))*far;diffuseColor.rgb=c;}",
+        // light concrete in slabs three metres long, worn darker here and there;
+        // the plaza is laid in pale grey-beige pavers, 60 by 30 cm in a running bond
+        color: `{vec2 q=vMapUv*4.;float av=fwidth(q.y)+.004,far=1.-smoothstep(.06,.3,av);vec3 c=diffuseColor.rgb;c*=.9+.14*vns(vGW.xz*.5)+.07*vns(vGW.xz*3.7);c=mix(c,c*vec3(.82,.81,.77),smoothstep(.55,.8,vns(vGW.xz*.35+5.))*.55);float d=abs(fract(q.y/3.+.5)-.5)*3.;c*=1.-.38*(1.-smoothstep(.012,.012+av,d))*far;
+        if(vGW.x>${f(EDGE - 0.4)}&&vGW.x<${f(PLAZA.x1)}&&vGW.z>${f(PLAZA.far - 1)}&&vGW.z<${f(-JUNCTION + 4)}){vec2 p=vec2(-vGW.z/.6,vGW.x/.3);p.x+=.5*mod(floor(p.y),2.);vec2 id=floor(p),fr=fract(p),pw=fwidth(p)+.002;float fd=1.-smoothstep(.06,.3,max(pw.x,pw.y));float gr=max(1.-smoothstep(.02,.02+pw.x*1.5,min(fr.x,1.-fr.x)),1.-smoothstep(.04,.04+pw.y*1.5,min(fr.y,1.-fr.y)));vec3 t=vec3(.8,.77,.7)*(.88+.18*hsh(id))*(.9+.14*vns(vGW.xz*.6));t=mix(t,t*vec3(.8,.79,.75),smoothstep(.55,.8,vns(vGW.xz*.35+5.))*.5);c=mix(t,t*.66,gr*fd);}
+        diffuseColor.rgb=c;}`,
       },
     ),
   );
@@ -172,7 +246,91 @@ export function buildBranchPath({
   const bench = W(22, 0.35, mid(22) + mouth(22) + 0.9, { ry: Math.PI });
   put("benchW", bench);
   put("benchF", bench);
+  // a tall lamp at the corner of the plaza, over the track, as in the photograph
+  const corner = W(EDGE + 0.55, 0.35, -JUNCTION + 2.3, { ry: Math.PI });
+  put("lampPost", corner);
+  put("lampGlow", corner);
+
+  // at the mouth of the path on the left: a black bollard, and a park sign on a post
+  pool(
+    "bollard",
+    join([
+      new T.CylinderGeometry(0.07, 0.08, 0.95, 12).translate(0, 0.475, 0),
+      new T.CylinderGeometry(0.085, 0.085, 0.06, 12).translate(0, 0.8, 0),
+    ]),
+    steelDark,
+    { cast: true, far: 120 },
+  );
+  put("bollard", W(-EDGE - 0.45, 0.35, -JUNCTION + 2.7));
+  put("bollard", W(-EDGE - 0.45, 0.35, -JUNCTION - 2.7));
+  pool(
+    "sign",
+    join([
+      new T.CylinderGeometry(0.035, 0.035, 2.2, 8).translate(0, 1.1, 0),
+      new T.BoxGeometry(0.04, 0.5, 0.42).translate(0, 1.95, 0),
+    ]),
+    steelDark,
+    { cast: true, far: 120 },
+  );
+  put(
+    "sign",
+    W(-EDGE - 1.6, 0.35, leftZ(-EDGE - 1.6) - leftW(-EDGE - 1.6) - 0.5),
+  );
+
+  // wooden stakes, three legs braced in a triangle, for the young trees the scene plants beside the paths
+  const wood = std({ map: tex.rain_w, color: 0xb48c5e, roughness: 0.9 }),
+    legs = [0, 1, 2].map((i) => {
+      const a = (i * Math.PI * 2) / 3;
+      return [Math.cos(a), Math.sin(a)];
+    });
+  pool(
+    "stake",
+    join([
+      ...legs.map(([c, s]) =>
+        bar([c * 0.42, 0, s * 0.42], [c * 0.13, 1.6, s * 0.13], 0.04),
+      ),
+      ...legs.map(([c, s], i) => {
+        const [c2, s2] = legs[(i + 1) % 3];
+        return bar([c * 0.2, 1.25, s * 0.2], [c2 * 0.2, 1.25, s2 * 0.2], 0.03);
+      }),
+    ]),
+    wood,
+    { cast: true, far: 110 },
+  );
 }
+
+/** Where the scene plants young staked trees, shrubs and trees beside the crossing: [x, z] on the lawns, clear of the paths. */
+export const CROSSING = {
+  young: [
+    [-5.6, -257.4],
+    [-9.6, -255.6],
+    [-7.2, -266.8],
+    [11, mid(11) + mouth(11) + 2.3],
+    [18.5, mid(18.5) - mouth(18.5) - 2.1],
+  ],
+  // a loose line of shrubs each side of the side path, and along the right of the track beyond the plaza
+  shrubs: [
+    ...[9, 10.8, 12.6, 14.4, 16.2, 25.5, 27.3, 29.1].map((x) => [
+      x,
+      mid(x) + mouth(x) + 1.4,
+    ]),
+    ...[9.6, 11.4, 14.8, 16.6, 18.4, 20.2, 22, 23.8, 25.6, 27.4].map((x) => [
+      x,
+      mid(x) - mouth(x) - 1.5,
+    ]),
+    ...[275.5, 277.1, 278.7, 280.3, 283.5, 285.1, 286.7, 288.3, 289.9].map(
+      (s) => [6.5, -s],
+    ),
+  ],
+  // trees of middle height close to the track on both sides, so the crossing sits in their shade
+  trees: [
+    [-6.2, -241, 8.5],
+    [-6.6, -251.5, 8],
+    [-6.4, -272.5, 8.5],
+    [8.4, -248.5, 8.5],
+    [8.6, -281.5, 9],
+  ],
+};
 
 // ---- runners who leave the track here or join it
 const LEAVE = [196, JUNCTION - 9], // where the run must be for someone to set off behind it and turn in

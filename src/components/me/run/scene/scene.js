@@ -18,9 +18,12 @@ import { buildDogs } from "./dogs.js";
 import { buildMonitors } from "./monitor.js";
 import {
   BRANCH_MASK,
+  CROSSING,
+  LEFT_MASK,
   buildBranchPath,
   buildBranchRunners,
   onBranch,
+  onLeft,
 } from "./branch.js";
 import {
   CROSS_MASK,
@@ -746,6 +749,12 @@ export async function createGreenMile(canvas, A, opt = {}) {
     put("lampPost", D(s, l, 0));
     put("lampGlow", D(s, l, 0));
   }
+  // the park track has lamps on its right too, between those on the left (branch.js puts one at the corner of the plaza)
+  for (const s of [220, 242, 286, 308, 324]) {
+    const m = D(s, 3.6, 0, { ry: Math.PI });
+    put("lampPost", m);
+    put("lampGlow", m);
+  }
   // what holds it up
   pool("pier", join([cyl(0.55, 1, 20, 0, 0.5, 0)]), conc, { cast: true });
   pool("cap", box(5.2, 0.7, 1.1), conc, { cast: true });
@@ -1413,41 +1422,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
           sz: rr(0.3, 0.6),
         }),
         c = new T.Color().setHSL(rr(0.25, 0.31), 0.55, rr(0.42, 0.6));
-      if (!onBranch(l, -s, 0.2) && !onCross(l, -s, 0.2)) put("grass", m, c); // not on the side paths; the draws above keep the random sequence as it was
+      if (!onBranch(l, -s, 0.2) && !onLeft(l, -s, 0.2) && !onCross(l, -s, 0.2))
+        put("grass", m, c); // not on the side paths; the draws above keep the random sequence as it was
     });
-  // the footpath over the first zebra crossing, to the left (branch.js has the side path to the right), and over the second, both ways
-  {
-    const pos = [],
-      uv = [],
-      idx = [];
-    let i = 0;
-    for (let x = -95; x <= 0; x += 2.5, i++) {
-      const z =
-        -263.2 -
-        (Math.abs(x) > 3
-          ? Math.sign(x) * 5 * Math.sin((Math.abs(x) - 3) / 24) * 1.1
-          : 0) *
-          -1;
-      [[z - 0.85], [z + 0.85]].forEach(([zz]) => {
-        pos.push(x, 0.366, zz);
-        uv.push(x * 0.4, zz * 0.4);
-      });
-      if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
-    }
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    const m = std({
-      map: tex.pav_d,
-      normalMap: tex.pav_n,
-      color: 0xc9c4b8,
-      roughness: 0.85,
-      side: T.DoubleSide,
-    });
-    plain(mergeGeometries([g, crossPath()]), m);
-  }
   // the canna lilies down the middle of the track; their own random numbers, so nothing after moves
   buildPlanter({ std, pool, put, plain, tex });
   // the skywalk that swings in from the left on concrete piers
@@ -3726,7 +3703,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
             env: 0.8,
             uniforms: { uEye },
             vhead: `attribute vec4 aO;uniform vec3 uEye;varying vec3 vB;float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}`,
-            vbegin: `{vec2 TT=vec2(26.,30.);vec2 c=aO.xy+TT*floor((uEye.xz-aO.xy)/TT+.5);float ax=abs(c.x),m=step(3.03,ax)*step(205.5,-c.y)*step(-c.y,351.);float zc=-263.2+(ax>3.?sign(c.x)*5.5*sin((ax-3.)/24.):0.);m*=max(step(.98,abs(c.y-zc)),step(0.,c.x));${BRANCH_MASK}${CROSS_MASK}vec2 e=abs(c-uEye.xz)/TT*2.;m*=smoothstep(1.,.72,max(e.x,e.y));float bare=smoothstep(.66,.8,vn(c*.16+9.)*.7+vn(c*1.4)*.3),w=vn(c*.7)*.6+vn(c*2.3)*.4;float h=aO.w*(.035+.075*w)*(1.-.85*bare)*(1.+.7*smoothstep(3.7,3.05,ax))*m;float C=cos(aO.z),S=sin(aO.z);vec3 p=vec3(position.x*C+position.z*S,position.y,position.z*C-position.x*S);p.xz*=m;float wd=sin(uTime*1.7+c.x*.8+c.y*.45)*.5+sin(uTime*2.9+c.x*2.1)*.25;transformed=vec3(c.x+p.x+wd*.02*p.y*p.y,.345+p.y*h,c.y+p.z);vB=vec3(position.y,hs(c),w);}`,
+            vbegin: `{vec2 TT=vec2(26.,30.);vec2 c=aO.xy+TT*floor((uEye.xz-aO.xy)/TT+.5);float ax=abs(c.x),m=step(3.03,ax)*step(205.5,-c.y)*step(-c.y,351.);${LEFT_MASK}${BRANCH_MASK}${CROSS_MASK}vec2 e=abs(c-uEye.xz)/TT*2.;m*=smoothstep(1.,.72,max(e.x,e.y));float bare=smoothstep(.66,.8,vn(c*.16+9.)*.7+vn(c*1.4)*.3),w=vn(c*.7)*.6+vn(c*2.3)*.4;float h=aO.w*(.035+.075*w)*(1.-.85*bare)*(1.+.7*smoothstep(3.7,3.05,ax))*m;float C=cos(aO.z),S=sin(aO.z);vec3 p=vec3(position.x*C+position.z*S,position.y,position.z*C-position.x*S);p.xz*=m;float wd=sin(uTime*1.7+c.x*.8+c.y*.45)*.5+sin(uTime*2.9+c.x*2.1)*.25;transformed=vec3(c.x+p.x+wd*.02*p.y*p.y,.345+p.y*h,c.y+p.z);vB=vec3(position.y,hs(c),w);}`,
             fhead: "varying vec3 vB;",
             color:
               "diffuseColor.rgb=mix(vec3(.062,.098,.022),mix(vec3(.13,.205,.045),vec3(.23,.255,.085),vB.y*.65+.35*vB.z),smoothstep(0.,1.,vB.x));",
@@ -3887,7 +3864,44 @@ export async function createGreenMile(canvas, A, opt = {}) {
       bar,
       steel,
       steelDark,
+      extra: [crossPath()], // the footpath over the second crossing, in the same concrete
     });
+    // beside the crossing, as in the photographs: young trees on stakes, a loose line of shrubs, and trees of middle height
+    // close to the track. Their random numbers are put back afterwards, so nothing built later moves.
+    {
+      const keep = seed;
+      seed = 2611;
+      CROSSING.young.forEach(([x, z]) => {
+        const ry = rr(0, 6.28);
+        tree("small", W(x, 0.35, z, { ry, sx: 1.4, sy: 2.7, sz: 1.4 }));
+        put("stake", W(x, 0.35, z, { ry }));
+      });
+      CROSSING.shrubs.forEach(([x, z]) => {
+        const h = rr(0.8, 1.25);
+        tree(
+          "small",
+          W(x, 0.3, z, {
+            ry: rr(0, 6.28),
+            sx: h * rr(1.2, 1.6),
+            sy: h,
+            sz: h * rr(1.2, 1.6),
+          }),
+        );
+      });
+      CROSSING.trees.forEach(([x, z, h]) =>
+        tree(
+          "rain",
+          W(x, 0.35, z, {
+            ry: rr(0, 6.28),
+            rz: (x < 0 ? -1 : 1) * rr(0.04, 0.1), // leaning a little over the track
+            sx: h * 0.7,
+            sy: h,
+            sz: h * 0.7,
+          }),
+        ),
+      );
+      seed = keep;
+    }
     // egrets wade in the shallows, and a few birds cross the sky by day
     const oval = (x, y, z, a, b, c, rx = 0) =>
       new T.SphereGeometry(1, 14, 10)
