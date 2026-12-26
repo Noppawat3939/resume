@@ -4,6 +4,7 @@ import posterDay from "~/assets/bangkok-run/poster-day.jpg";
 import posterNight from "~/assets/bangkok-run/poster-night.jpg";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { Music, type Track } from "~/components/me/run/music";
 import ContactPanel from "./contact-panel";
 import FinishCard, { type Finish } from "./finish-card";
 import { STOPS } from "./content";
@@ -23,7 +24,9 @@ export default function BangkokRun() {
   const loading = status === "Loading the run";
   const [calm, setCalm] = useState(false);
   const [finish, setFinish] = useState<Finish | null>(null);
+  const music = useRef<Music | null>(null);
   const [sound, setSound] = useState(false);
+  const [track, setTrack] = useState<Track | null>(null); // known once it has played
 
   const ref =
     <K extends keyof RunElements>(name: K) =>
@@ -40,17 +43,23 @@ export default function BangkokRun() {
       onFinish: setFinish,
     });
     run.current = c;
+    // a track is picked at random on every load; it starts only when the button is pressed
+    const m = new Music((on, t) => {
+      setSound(on);
+      setTrack(t);
+    });
+    music.current = m;
     return () => {
       c.destroy();
       run.current = null;
+      m.destroy();
+      music.current = null;
     };
   }, []);
 
   const toggleAuto = () => run.current?.toggleAuto();
-  const toggleSound = () => {
-    setSound(!sound);
-    run.current?.setSound(!sound);
-  };
+  const toggleSound = () => music.current?.setOn(!sound);
+  const playing = track ? `${track.title} by ${track.artist}` : "music";
 
   return (
     <div
@@ -155,10 +164,8 @@ export default function BangkokRun() {
               <button
                 type="button"
                 aria-pressed={sound}
-                aria-label="Breathing sound"
-                title={
-                  sound ? "Turn the breathing off" : "Hear the runner breathe"
-                }
+                aria-label="Music"
+                title={sound ? `Pause ${playing}` : `Play ${playing}`}
                 onClick={toggleSound}
                 className={`${button.dark} pointer-events-auto w-11 !px-0`}
               >
