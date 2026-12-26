@@ -18,5 +18,10 @@ export type RunScene = {
 export function createGreenMile(
   canvas: HTMLCanvasElement,
   assets: Record<string, Uint8Array>,
-  options?: { night?: boolean; onProgress?: (part: number) => void },
+  options?: {
+    night?: boolean;
+    /** Saturday or Sunday in Bangkok: about half the traffic */
+    weekend?: boolean;
+    onProgress?: (part: number) => void;
+  },
 ): Promise<RunScene>;

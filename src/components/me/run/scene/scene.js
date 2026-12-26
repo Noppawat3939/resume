@@ -3422,9 +3422,12 @@ export async function createGreenMile(canvas, A, opt = {}) {
     const roads = [{ s: XW, show: 560, span: SPAN }],
       list = [],
       half = { sedan: 2.3, suv: 2.4, pickup: 2.7, van: 2.5, truck: 3 };
+    // on a Saturday or Sunday in Bangkok about half the cars: nobody is stuck on the way into town, and the gaps open up
+    const weekend = !!opt.weekend,
+      spaced = weekend ? 1.4 : 1;
     for (const dir of [1, -1])
       [3.15, 6.65, 10.15, 13.5].forEach((a, i) => {
-        const busy = dir < 0,
+        const busy = dir < 0 && !weekend,
           v = busy ? 9.5 - i * 0.7 : 17 - i * 1.4;
         let at = rr(0, 12),
           last = 0;
@@ -3459,7 +3462,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
             half[kind] +
             (busy
               ? rr(3.5, 9) + (R() < 0.3 ? rr(6, 22) : 0)
-              : rr(9, 24) + (R() < 0.35 ? rr(10, 34) : 0));
+              : (rr(9, 24) + (R() < 0.35 ? rr(10, 34) : 0)) * spaced);
           last = half[kind];
           row.push({
             dir,
@@ -3512,10 +3515,11 @@ export async function createGreenMile(canvas, A, opt = {}) {
     FRONT_ROADS.forEach((f) => {
       const road = { show: 300, span: SPAN, ...f };
       roads.push(road);
-      // Wireless Road: every lane its own pace, bumper to bumper on the way out, motorcycles between the lanes
+      // Wireless Road: every lane its own pace, bumper to bumper on the way out, motorcycles between the lanes.
+      // At the weekend the way out flows like the way in, and every gap is wider
       [
         [1, f.south],
-        [-1, f.north],
+        [-1, weekend ? f.south : f.north],
       ].forEach(([dir, lanes]) =>
         lanes?.forEach(([a, v, short, long]) => {
           let at = rr(0, 6);
@@ -3527,18 +3531,27 @@ export async function createGreenMile(canvas, A, opt = {}) {
               at + 2.7,
               -(f.s + dir * a) + rr(-0.1, 0.1),
             );
-            at += h * 2 + 0.5 + rr(short, long);
+            at += h * 2 + 0.5 + rr(short, long) * (weekend ? 1.6 : 1);
           }
         }),
       );
-      f.bikes?.forEach(([a, dir, v, short, long]) => {
-        for (let at = rr(0, 9); at < road.span - 5; at += rr(short, long))
+      f.bikes?.forEach(([a, dir, v0, short, long]) => {
+        const v = weekend && dir < 0 ? v0 + 4 : v0; // with no jam to filter through they keep up with the cars
+        for (
+          let at = rr(0, 9);
+          at < road.span - 5;
+          at += rr(short, long) * (weekend ? 2 : 1)
+        )
           car(road, dir, v, at, -(f.s + dir * a) + rr(-0.12, 0.12), "bike");
       });
       for (const dir of f.lanes ? [1, -1] : [])
         f.lanes.forEach((a, i) => {
           const v = 9 - i * 1.2;
-          for (let at = rr(0, 12); at < SPAN - 14; at += rr(9, 26))
+          for (
+            let at = rr(0, 12);
+            at < SPAN - 14;
+            at += rr(9, 26) * (weekend ? 2 : 1)
+          )
             car(road, dir, v, at, -(f.s + dir * a) + rr(-0.2, 0.2));
         });
       // the car park by Wireless Road is a dog park now: its cars are still drawn, so the random sequence after them is as it was, then left out

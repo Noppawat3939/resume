@@ -227,6 +227,7 @@ export class RunController {
       if (signal.aborted) return;
       const scene = await createGreenMile(canvas, assets, {
         night: this.night,
+        weekend: bangkokNow().weekend, // fewer cars on a Saturday or Sunday, read once when the scene is built
         onProgress: (part) => progress(0.4 + part * 0.6),
       });
       if (signal.aborted) return scene.dispose();

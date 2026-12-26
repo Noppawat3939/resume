@@ -92,15 +92,22 @@ export const offStop = (i: number, m: number) => {
   );
 };
 
-/** Bangkok's clock. Day is 06:00 to 18:00, night 18:01 to 05:59. */
+/** Bangkok's clock. Day is 06:00 to 18:00, night 18:01 to 05:59. Weekend is Saturday and Sunday. */
 export const bangkokNow = () => {
-  const text = new Intl.DateTimeFormat("en-GB", {
+  const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Bangkok",
+    weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).format(new Date());
-  const [h, m] = text.split(":").map(Number);
-  const minutes = h * 60 + m;
-  return { text, night: minutes < 360 || minutes > 1080 };
+  }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const text = `${part("hour")}:${part("minute")}`;
+  const minutes = Number(part("hour")) * 60 + Number(part("minute"));
+  return {
+    text,
+    night: minutes < 360 || minutes > 1080,
+    weekend: ["Sat", "Sun"].includes(part("weekday")),
+  };
 };
