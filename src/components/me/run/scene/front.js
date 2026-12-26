@@ -3,6 +3,7 @@
 // Along the path, places are in metres from the MRT exit (m). Off it, x and n are metres right of and ahead of that exit.
 import * as T from "three";
 import { FROM, LEAD, at, dy, half, offPath, ss } from "./path.js";
+import { buildDogPark } from "./dogpark.js";
 import { buildWireless, wirelessRoad } from "./wireless.js";
 
 const [OX, OZ] = (([x, z]) => [x, z + 100])(at(100 - LEAD));
@@ -14,12 +15,12 @@ const [CROSS_X, CROSS_Z] = at(CROSS - LEAD);
 const WIRE = OZ - CROSS_Z; // Wireless Road, metres ahead of the exit
 const POND = [12, 128, 40, 17.5]; // middle and half size of the pond
 
-/** Roads in the scene's own s, with their lanes on each side of the median, and the parked cars. */
+/** Roads in the scene's own s, with their lanes on each side of the median. oldLot: the cars of the car park that is now the dog park. */
 export const FRONT_ROADS = [
   { s: RAMA - OZ, lanes: [3.15, 6.65, 9.6] },
   {
     ...wirelessRoad(CROSS_X, WIRE - OZ),
-    parked: [
+    oldLot: [
       [112, 1],
       [117.5, -1],
     ].flatMap(([n, dir], row) =>
@@ -737,7 +738,7 @@ export function buildFront({
       n = rr(74, WIRE - 16),
       h = rr(9, 14);
     if (Math.abs(x) < 26 && n < 108) continue;
-    if (x < -32 && n > 106 && n < 145) continue; // the car park
+    if (x < -32 && n > 106 && n < 145) continue; // the dog park and the building beside it
     if (pondIn(x, n, 4) || !clearOf(x, n, h * 0.62)) continue;
     big(R() < 0.5 ? "wide" : "rain", x, n, h, null, 1.1);
   }
@@ -862,16 +863,6 @@ export function buildFront({
     });
   plain(land(-420, 420, -160, RAMA - 12.4, 0.34, 0.25), plaza);
   plain(land(-420, 420, RAMA + 12.4, 63, 0.36, 0.25), plaza);
-  // the car park by Wireless Road
-  plain(
-    land(-100, -33, 107.5, 121.5, 0.362, 0.22),
-    std({
-      map: tex.asp_d,
-      normalMap: tex.asp_n,
-      color: 0x9a9da0,
-      roughness: 0.92,
-    }),
-  );
   // ---- Rama IV: lane lines, yellow lines beside a planted median, and pools of light under the street lamps at night
   const kerb = std({ color: 0xc9c2a4, roughness: 0.9 });
   [
@@ -1115,6 +1106,28 @@ export function buildFront({
     bar,
     mats: { steel, steelDark, lawn, pave },
     random: { rr, R, pick },
+  });
+
+  // the dog park, last: what it draws from the random sequence changes nothing else
+  buildDogPark({
+    OX,
+    OZ,
+    CX: CROSS_X - OX,
+    WIRE,
+    tex,
+    std,
+    pool,
+    plain,
+    put,
+    G,
+    land,
+    purge,
+    big,
+    join,
+    bar,
+    box,
+    cyl,
+    mats: { conc },
   });
 
   const lamps = [];

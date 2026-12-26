@@ -14,6 +14,7 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
 import { TIP, WHITE, buildLake } from "./lake.js";
+import { buildDogs } from "./dogs.js";
 import { buildMonitors } from "./monitor.js";
 import {
   BRANCH_MASK,
@@ -3553,11 +3554,13 @@ export async function createGreenMile(canvas, A, opt = {}) {
           for (let at = rr(0, 12); at < SPAN - 14; at += rr(9, 26))
             car(road, dir, v, at, -(f.s + dir * a) + rr(-0.2, 0.2));
         });
-      const lot = { s: f.s, show: 200, span: SPAN };
-      if (f.parked) roads.push(lot);
-      f.parked?.forEach(([x, s, dir]) =>
+      // the car park by Wireless Road is a dog park now: its cars are still drawn, so the random sequence after them is as it was, then left out
+      const lot = { s: f.s, show: 200, span: SPAN },
+        kept = list.length;
+      f.oldLot?.forEach(([x, s, dir]) =>
         car(lot, dir, 0, x * dir + SPAN / 2, -s),
       );
+      list.length = kept;
     });
     const nK = [...Object.keys(SHAPE), "bike"],
       sets = {};
@@ -4527,6 +4530,17 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     P,
     dy,
   });
+  // the dogs in the dog park and their people
+  const dogs = buildDogs({
+    scene,
+    std,
+    cloneRig,
+    looks,
+    dress,
+    LOOKS,
+    SETS,
+    clips,
+  });
   await tick(0.88);
 
   // ---- sky
@@ -4724,7 +4738,13 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     if (o.userData.noMirror || o === water || o === pond) skip.push(o);
     if (o.userData.far) small.push(o);
   });
-  skip.push(runner, ...crowd.map((k) => k.g), ...mon.skip, ...branch.skip); // the rail hides them from the water
+  skip.push(
+    runner,
+    ...crowd.map((k) => k.g),
+    ...mon.skip,
+    ...branch.skip,
+    ...dogs.skip,
+  ); // the rail hides them from the water
   let mirrorAge = 9;
   const reflect = () => {
     mcam.projectionMatrix.copy(camera.projectionMatrix);
@@ -4881,6 +4901,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       glide,
     );
     near.length = 0;
+    dogs.update(s, dt, still, camera);
     const bits = mon.update(
       s,
       v,
@@ -5270,6 +5291,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   state.lens = lens;
   state.monitors = mon;
   state.branch = branch;
+  state.dogs = dogs;
   return {
     // outside this file metres count from the MRT exit
     frame: (m, ...rest) => frame(m - LEAD, ...rest),
