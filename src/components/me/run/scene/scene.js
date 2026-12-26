@@ -5844,6 +5844,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       rt.dispose();
       aoA.dispose();
       aoB.dispose();
+      // Give the graphics memory back now rather than whenever the browser next clears up, a few hundred MB later.
+      // A canvas still on the page (a hot reload while developing) is used again, and a lost context would leave it blank.
+      if (!canvas.isConnected) renderer.forceContextLoss();
     },
   };
 }
