@@ -22,6 +22,14 @@ import {
   buildBranchRunners,
   onBranch,
 } from "./branch.js";
+import {
+  CROSS_MASK,
+  PLANT,
+  buildPlanter,
+  crossPath,
+  onCross,
+  planted,
+} from "./planter.js";
 import { FROM, LEAD, at, clamp, dy, half, hd, px, ss } from "./path.js";
 
 // From MRT Lumphini through Lumphini Park and over the Green Bridge into Benjakitti Forest Park, Bangkok.
@@ -504,10 +512,10 @@ export async function createGreenMile(canvas, A, opt = {}) {
     float wl=smoothstep(aw,0.,abs(lat-.95)-.04)*step(fract(s/3.),.5);c=mix(c,vec3(.62),wl*.85);
     float edge=max(smoothstep(-aw,aw,-lat-2.3),smoothstep(-aw,aw,lat-2.05));vec2 tq=vec2(lat*2.5,s*1.25);vec2 tf=abs(fract(tq)-.5);float tj=smoothstep(.5-.02-az*1.3,.5-.01,max(tf.x,tf.y));vec3 gr=vec3(.3,.295,.285)*(.8+.35*hsh(floor(tq)))*(.85+.3*vns(vGW.xz*30.));gr*=1.-.55*tj;c=mix(c,gr,edge);
     vec3 pk=vec3(.34,.33,.31)*(.8+.3*vns(vGW.xz*.9)+.12*vns(vGW.xz*9.));pk*=1.+(g1-.5)*.3*gA+(g2-.5)*.14*gB;pk*=.9+.2*vns(vec2(lat*2.,s*38.))*(1.-smoothstep(.2,.9,az*38.));pk=mix(pk,pk*vec3(.62,.6,.55),smoothstep(.5,.8,vns(vGW.xz*vec2(.8,1.7)+13.)*.7+vns(vGW.xz*6.)*.3)*.5+.35*smoothstep(1.5,2.15,abs(lat)));float pj=smoothstep(.012+az,.004,abs(fract(s/2.4)-.5)*2.4);pk*=1.-.6*pj;float pe=smoothstep(-aw,aw,abs(lat)-2.12);pk=mix(pk,vec3(.09,.095,.1),pe);c=mix(c,pk,park);
-    float tr=smoothstep(-.02,.02,s-207.-vns(vec2(lat*3.,1.))*.1)*(1.-step(346.,s));vec3 as=vec3(.082,.085,.09)*(.75+.5*vns(vGW.xz*vec2(1.3,.16)))*(.8+.45*hsh(floor(vGW.xz*70.))*(1.-smoothstep(.2,.9,az*70.)));as*=1.+(g1-.5)*.7*gA+(g2-.5)*.7*gB;as+=vec3(.1,.098,.09)*smoothstep(.8,.96,g2)*gB;as=mix(as,vec3(.15,.14,.12),smoothstep(.66,.9,vns(vGW.xz*vec2(2.,.7)+3.))*.16);as*=1.+.16*exp(-pow((abs(lat+.2)-.9)*1.6,2.));
+    float tr=smoothstep(-.02,.02,s-207.-vns(vec2(lat*3.,1.))*.1)*(1.-step(346.,s));vec3 as=vec3(.082,.085,.09)*(.75+.5*vns(vGW.xz*vec2(1.3,.16)))*(.8+.45*hsh(floor(vGW.xz*70.))*(1.-smoothstep(.2,.9,az*70.)));as*=1.+(g1-.5)*.7*gA+(g2-.5)*.7*gB;as+=vec3(.1,.098,.09)*smoothstep(.8,.96,g2)*gB;as=mix(as,vec3(.15,.14,.12),smoothstep(.66,.9,vns(vGW.xz*vec2(2.,.7)+3.))*.16);as*=1.+.16*exp(-pow((abs(lat+.1)-1.52)*1.6,2.));
     {float pc=floor(s/19.);vec2 po=vec2((hsh(vec2(pc,3.))-.5)*2.6,(pc+.3+.4*hsh(vec2(pc,5.)))*19.),pz=vec2(.5+.5*hsh(vec2(pc,7.)),1.+1.7*hsh(vec2(pc,8.)));vec2 pq=abs(vec2(lat,s)-po)-pz;float pd=max(pq.x,pq.y)+.02*vns(vGW.xz*9.);as*=mix(1.,.72,smoothstep(.02,-.02,pd)*step(.45,hsh(vec2(pc,1.))));as*=1.-.45*smoothstep(.035+aw,.0,abs(pd))*step(.45,hsh(vec2(pc,1.)));}
     {float v1=abs(vns(vGW.xz*vec2(.8,.22)+vns(vGW.xz*4.)*.3+vns(vGW.xz*17.)*.05)-.5);as*=1.-.3*smoothstep(.004+aw*.3,.0,v1)*smoothstep(.62,.74,vns(vGW.xz*.21+4.))*(1.-smoothstep(.01,.05,aw));}
-    float ln=smoothstep(aw,0.,abs(abs(lat)-2.55)-.05)+smoothstep(aw,0.,abs(lat+.95)-.035)+smoothstep(aw,0.,abs(lat-.55)-.035);float zb=step(262.,s)*step(s,264.4)*step(abs(lat),2.35)*step(.42,fract(lat*1.9+.1));float wear=smoothstep(.12,.5,vns(vGW.xz*6.)*.6+vns(vGW.xz*21.)*.4);as=mix(as,vec3(.66,.65,.62),clamp(ln*(1.-step(261.,s)*step(s,265.4))+zb,0.,1.)*mix(.55,1.,wear));c=mix(c,as,tr);diffuseColor.rgb=c;`,
+    float pl=step(219.,s)*step(s,326.2)*(1.-step(260.3,s)*step(s,265.9));float ln=smoothstep(aw,0.,abs(abs(lat)-2.55)-.05)+smoothstep(aw,0.,abs(lat-1.43)-.05)*step(fract(s/3.),.42)*pl;float zb=(step(262.,s)*step(s,264.4)+step(327.6,s)*step(s,330.))*step(abs(lat),2.35)*step(.42,fract(lat*1.9+.1));float wear=smoothstep(.12,.5,vns(vGW.xz*6.)*.6+vns(vGW.xz*21.)*.4);as=mix(as,vec3(.66,.65,.62),clamp(ln*(1.-step(261.,s)*step(s,265.4))*(1.-step(326.6,s)*step(s,331.))+zb,0.,1.)*mix(.55,1.,wear));c=mix(c,as,tr);diffuseColor.rgb=c;`,
     },
   );
   const edge = (s, l) =>
@@ -1075,7 +1083,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     const kind = R() < 0.55 ? "wide" : "rain",
       m = W(x, G0, -s, { ry: rr(0, 6.28), sx: h * 1.1, sy: h, sz: h * 1.1 }),
       c = pick(LEAFC);
-    if (onBranch(x, -s, h * 0.45)) {
+    if (onBranch(x, -s, h * 0.45) || onCross(x, -s, h * 0.45)) {
       R(); // as the tree would have, so everything after keeps its place
       R();
       continue;
@@ -1405,9 +1413,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
           sz: rr(0.3, 0.6),
         }),
         c = new T.Color().setHSL(rr(0.25, 0.31), 0.55, rr(0.42, 0.6));
-      if (!onBranch(l, -s, 0.2)) put("grass", m, c); // not on the side path; the draws above keep the random sequence as it was
+      if (!onBranch(l, -s, 0.2) && !onCross(l, -s, 0.2)) put("grass", m, c); // not on the side paths; the draws above keep the random sequence as it was
     });
-  // the footpath over the zebra crossing, to the left; branch.js has the side path to the right
+  // the footpath over the first zebra crossing, to the left (branch.js has the side path to the right), and over the second, both ways
   {
     const pos = [],
       uv = [],
@@ -1438,8 +1446,10 @@ export async function createGreenMile(canvas, A, opt = {}) {
       roughness: 0.85,
       side: T.DoubleSide,
     });
-    plain(g, m);
+    plain(mergeGeometries([g, crossPath()]), m);
   }
+  // the canna lilies down the middle of the track; their own random numbers, so nothing after moves
+  buildPlanter({ std, pool, put, plain, tex });
   // the skywalk that swings in from the left on concrete piers
   {
     const C = new T.CatmullRomCurve3(
@@ -3716,7 +3726,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
             env: 0.8,
             uniforms: { uEye },
             vhead: `attribute vec4 aO;uniform vec3 uEye;varying vec3 vB;float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}`,
-            vbegin: `{vec2 TT=vec2(26.,30.);vec2 c=aO.xy+TT*floor((uEye.xz-aO.xy)/TT+.5);float ax=abs(c.x),m=step(3.03,ax)*step(205.5,-c.y)*step(-c.y,351.);float zc=-263.2+(ax>3.?sign(c.x)*5.5*sin((ax-3.)/24.):0.);m*=max(step(.98,abs(c.y-zc)),step(0.,c.x));${BRANCH_MASK}vec2 e=abs(c-uEye.xz)/TT*2.;m*=smoothstep(1.,.72,max(e.x,e.y));float bare=smoothstep(.66,.8,vn(c*.16+9.)*.7+vn(c*1.4)*.3),w=vn(c*.7)*.6+vn(c*2.3)*.4;float h=aO.w*(.035+.075*w)*(1.-.85*bare)*(1.+.7*smoothstep(3.7,3.05,ax))*m;float C=cos(aO.z),S=sin(aO.z);vec3 p=vec3(position.x*C+position.z*S,position.y,position.z*C-position.x*S);p.xz*=m;float wd=sin(uTime*1.7+c.x*.8+c.y*.45)*.5+sin(uTime*2.9+c.x*2.1)*.25;transformed=vec3(c.x+p.x+wd*.02*p.y*p.y,.345+p.y*h,c.y+p.z);vB=vec3(position.y,hs(c),w);}`,
+            vbegin: `{vec2 TT=vec2(26.,30.);vec2 c=aO.xy+TT*floor((uEye.xz-aO.xy)/TT+.5);float ax=abs(c.x),m=step(3.03,ax)*step(205.5,-c.y)*step(-c.y,351.);float zc=-263.2+(ax>3.?sign(c.x)*5.5*sin((ax-3.)/24.):0.);m*=max(step(.98,abs(c.y-zc)),step(0.,c.x));${BRANCH_MASK}${CROSS_MASK}vec2 e=abs(c-uEye.xz)/TT*2.;m*=smoothstep(1.,.72,max(e.x,e.y));float bare=smoothstep(.66,.8,vn(c*.16+9.)*.7+vn(c*1.4)*.3),w=vn(c*.7)*.6+vn(c*2.3)*.4;float h=aO.w*(.035+.075*w)*(1.-.85*bare)*(1.+.7*smoothstep(3.7,3.05,ax))*m;float C=cos(aO.z),S=sin(aO.z);vec3 p=vec3(position.x*C+position.z*S,position.y,position.z*C-position.x*S);p.xz*=m;float wd=sin(uTime*1.7+c.x*.8+c.y*.45)*.5+sin(uTime*2.9+c.x*2.1)*.25;transformed=vec3(c.x+p.x+wd*.02*p.y*p.y,.345+p.y*h,c.y+p.z);vB=vec3(position.y,hs(c),w);}`,
             fhead: "varying vec3 vB;",
             color:
               "diffuseColor.rgb=mix(vec3(.062,.098,.022),mix(vec3(.13,.205,.045),vec3(.23,.255,.085),vB.y*.65+.35*vB.z),smoothstep(0.,1.,vB.x));",
@@ -4377,6 +4387,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       v,
       turn: rr(0.7, 1.7),
       yaw: null,
+      // on the Benjakitti track the walkers keep to the other lane, against its flow, as people do there
+      contra: kind === "walk",
     });
   }
   // Messi, now and then: one rig, so there is never more than one of him, and his kit changes only while he is away.
@@ -4796,11 +4808,31 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   const UP = new T.Vector3(0, 1, 0),
     eye = new T.Vector3(),
     aim = new T.Vector3();
-  // How far left and right someone can go: kerb and planter on the bridge, white line on the track, rails on the skywalk
-  const room = (s) =>
-    s > 4 && s < B1 - 6
-      ? [-2.05, s < FROM ? 1.55 : 1.72]
-      : [0.5 - half(s), half(s) - 0.5];
+  // How far left and right someone can go: kerb and planter on the bridge, white line on the track, rails on the skywalk.
+  // Given where they are (lat), the planter down the middle of the Benjakitti track keeps them to that side of it.
+  const room = (s, lat) => {
+    const r =
+      s > 4 && s < B1 - 6
+        ? [-2.05, s < FROM ? 1.55 : 1.72]
+        : [0.5 - half(s), half(s) - 0.5];
+    if (lat === undefined || !planted(s)) return r;
+    return lat > PLANT.mid ? [PLANT.r + 0.38, r[1]] : [r[0], PLANT.l - 0.38];
+  };
+  // On the track: the run and those going its way keep right of the planter, those coming the other way left,
+  // some walkers the other way round, and Messi passes wide on the right. They change sides where nothing is planted.
+  // from halfway down the ramp, so there is time to move over before the planter starts
+  const onTrack = (q) => q > T0 - 20 && q < T1;
+  const ownLane = (s) => (onTrack(s) ? 1 : -0.75);
+  const laneOf = (k, q) =>
+    !onTrack(q)
+      ? k.lane
+      : k.x
+        ? 2.05
+        : k.contra
+          ? k.dir > 0
+            ? -2.1
+            : 2.1
+          : k.lane;
   const self = {
       s: 0,
       lat: -0.75,
@@ -4812,10 +4844,14 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     },
     lens = { s: -4.7, lat: -0.4, v: 0 };
   // Look ahead along the path and pick the line that leaves everyone enough room, without crossing in front of anybody
-  const steer = (me, s, v, lat, lane, gap, list) => {
-    const [lo, hi] = room(s),
-      sg = v < 0 ? -1 : 1,
-      pace = Math.abs(v);
+  const steer = (me, s, v, lat, lane, gap, list, side = lat) => {
+    const sg = v < 0 ? -1 : 1,
+      pace = Math.abs(v),
+      // a few metres before the planter starts, already keep to the side it leaves them;
+      // in its narrower lanes people pass closer, as they do there
+      ahead = s + sg * 3,
+      tight = planted(s) || planted(ahead),
+      [lo, hi] = room(planted(s) || !planted(ahead) ? s : ahead, side);
     let best = lat,
       low = 1e9;
     for (let c = lo; c <= hi + 0.01; c += 0.13) {
@@ -4828,7 +4864,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           reach = clamp(2.4 + Math.max(0, closing) * 1.6, 2.4, 18);
         if (d > reach || (closing < 0.05 && d > 1.4)) continue;
         const w = 1 - (0.7 * Math.max(0, d - 1)) / reach,
-          need = (o.gap || gap) - Math.abs(c - o.lat);
+          need =
+            (tight ? Math.min(o.gap || gap, 0.82) : o.gap || gap) -
+            Math.abs(c - o.lat);
         if (need > 0) cost += w * (5 + 16 * need);
         if (d < 1.7 && (o.lat - lat) * (o.lat - c) < 0) cost += 40;
       }
@@ -4923,7 +4961,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         const span = AHEAD + BACK;
         const at = s - BACK + ((((k.q - s + BACK) % span) + span) % span);
         if (Math.abs(at - k.q) > 1) {
-          k.lat = k.lane;
+          k.lat = laneOf(k, at);
           k.yaw = null;
         }
         k.q = at;
@@ -4946,16 +4984,27 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     });
     near.forEach((o) => (o.k.box = o));
     seen = bits.length || turning.length ? near.concat(bits, turning) : near;
+    // after a jump (the view changes all at once) the run lands on its own side of the planter straight away
+    self.hop = still || Math.abs(s - self.s) > 2;
     self.s = s;
     self.v = v;
     const pace = Math.abs(v);
-    if (pace > 0.05 || still)
+    if (pace > 0.05 || self.hop)
       glide(
         self,
-        steer(null, s, v, self.lat, -0.75, 1.12, seen),
+        steer(
+          null,
+          s,
+          v,
+          self.lat,
+          ownLane(s),
+          1.12,
+          seen,
+          self.hop ? ownLane(s) : self.lat,
+        ),
         pace,
         dt,
-        still,
+        self.hop,
       );
     else self.slip *= Math.exp(-dt * 9);
     const all = [
@@ -4966,7 +5015,13 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     near.forEach((o) => {
       const k = o.k;
       if (!k.v || k.go < 0.3) return; // someone waiting for a lizard stays where they stand
-      glide(k, steer(o, k.q, k.vs, k.lat, k.lane, 0.92, all), k.v, dt, still);
+      glide(
+        k,
+        steer(o, k.q, k.vs, k.lat, laneOf(k, k.q), 0.92, all),
+        k.v,
+        dt,
+        still,
+      );
       o.lat = k.lat;
     });
     // a last word for sudden moves: whoever would touch steps aside at once
@@ -4975,7 +5030,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         ds = Math.abs(k.q - s),
         dl = k.lat - self.lat;
       if (ds < 0.85 && Math.abs(dl) < 0.78) {
-        const [lo, hi] = room(s),
+        const [lo, hi] = room(s, self.lat),
           q = dl < 0 ? -1 : 1,
           to = self.lat + q * 0.78,
           give = to < lo - 0.15 || to > hi + 0.15 ? 0 : 1;
@@ -5003,7 +5058,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     turns++;
     crowd.forEach((k, n) => {
       if (!k.on) return;
-      const [lo, hi] = room(k.q);
+      const [lo, hi] = room(k.q, k.lat);
       if (k.v) k.lat = clamp(k.lat, lo, hi);
       if (!k.g.visible) return;
       k.g.position.copy(
@@ -5090,7 +5145,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           still || spd < 0.3
             ? own
             : steer(null, lens.s, v, lens.lat, own, 0.95, seen);
-      lens.lat = still
+      lens.lat = self.hop
         ? own
         : lens.lat + (to - lens.lat) * (1 - Math.exp(-dt * (2.4 + spd * 0.12)));
     }

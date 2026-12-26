@@ -289,8 +289,9 @@ export function buildBranchRunners({
     const end = back
       ? [
           [EDGE + 0.6, mid(EDGE + 0.6) + 0.9],
-          [0.2, -(JUNCTION - 2.6)],
-          [BACKWARD, -(JUNCTION - 6)],
+          // across inside the gap in the planter, then down the far lane
+          [0, -(JUNCTION - 0.6)],
+          [BACKWARD, -(JUNCTION - 4.2)],
         ]
       : [
           [EDGE + 1.6, mid(EDGE + 1.6) - 0.9],
