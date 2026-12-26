@@ -1,6 +1,7 @@
 // The route in numbers: stops, slope, and how far one turn of the wheel carries the runner.
 // Metres count from the MRT Lumphini exit to the lake in Benjakitti.
-export const STOPS_AT = [0, 40, 99, 199, 244, 324, 510, 715];
+// Spaced evenly by scroll, not by metres (a climb takes more scroll per metre), so the words come at a steady beat
+export const STOPS_AT = [0, 102, 184, 290, 403, 518, 605, 715];
 export const ROUTE = STOPS_AT[STOPS_AT.length - 1];
 export const SCROLL = 21.2; // pixels of scroll per metre, on the flat
 
@@ -80,11 +81,15 @@ export const nearestStop = (m: number) =>
     0,
   );
 
-/** How far metre m is from stop i, as a part of the way to the next stop on that side. */
+/** How far metre m is from stop i, as a part of the scroll to the next stop on that side. */
 export const offStop = (i: number, m: number) => {
   const at = STOPS_AT[i];
   const next = m < at ? STOPS_AT[i - 1] : STOPS_AT[i + 1];
-  return (m - at) / Math.abs((next ?? at + 60) - at);
+  const here = metresToPixels(at);
+  return (
+    (metresToPixels(m) - here) /
+    Math.abs(metresToPixels(next ?? at + 60) - here)
+  );
 };
 
 /** Bangkok's clock. Day is 06:00 to 18:00, night 18:01 to 05:59. */

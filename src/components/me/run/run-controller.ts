@@ -462,8 +462,10 @@ export class RunController {
     const at = pixelsToMetres(el.scrollTop);
     const nearStop = Math.abs(offStop(nearestStop(at), at)) < 0.16;
     if (Math.abs(this.autoTop - el.scrollTop) > 3) this.autoTop = el.scrollTop;
-    // m/s on the flat, slower beside a panel so there is time to read
-    this.pace += ((nearStop ? 3.6 : 6) - this.pace) * (1 - Math.exp(-dt * 1.6));
+    // m/s on the flat, slower beside a panel so there is time to read; it stops for a lizard crossing the track
+    const wait = this.scene?.blocked() ?? false;
+    const want = wait ? 0 : nearStop ? 3.6 : 6;
+    this.pace += (want - this.pace) * (1 - Math.exp(-dt * (wait ? 5 : 1.6)));
     this.autoTop += dt * this.pace * SCROLL;
     el.scrollTop = this.autoTop;
     if (el.scrollTop >= el.scrollHeight - el.clientHeight - 2)
@@ -474,9 +476,10 @@ export class RunController {
   private placePanels(m: number) {
     this.cards.forEach((card, i) => {
       const off = offStop(i, m);
-      const come = i === 0 ? 1 : clamp((off + 0.42) / 0.12, 0, 1);
+      // each card holds for about two thirds of the way to its neighbours, leaving a short stretch with no words in between
+      const come = i === 0 ? 1 : clamp((off + 0.34) / 0.08, 0, 1);
       const go =
-        i === STOPS_AT.length - 1 ? 0 : clamp((off - 0.34) / 0.12, 0, 1);
+        i === STOPS_AT.length - 1 ? 0 : clamp((off - 0.26) / 0.08, 0, 1);
       const show = come * (1 - go);
       card.style.visibility = show > 0.02 ? "visible" : "hidden";
       card.style.opacity = show.toFixed(3);

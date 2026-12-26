@@ -14,6 +14,7 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
 import { TIP, WHITE, buildLake } from "./lake.js";
+import { buildMonitors } from "./monitor.js";
 import { FROM, LEAD, at, clamp, dy, half, hd, px, ss } from "./path.js";
 
 // From MRT Lumphini through Lumphini Park and over the Green Bridge into Benjakitti Forest Park, Bangkok.
@@ -4478,6 +4479,18 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       yaw: null,
     });
   }
+  const star = crowd.find((k) => k.x);
+  // the water monitors: built last, so the kits of everyone above keep their colours
+  const mon = buildMonitors({
+    scene,
+    std,
+    cloneRig,
+    looks,
+    dress,
+    LOOKS,
+    SETS,
+    clips,
+  });
   await tick(0.88);
 
   // ---- sky
@@ -4675,7 +4688,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     if (o.userData.noMirror || o === water || o === pond) skip.push(o);
     if (o.userData.far) small.push(o);
   });
-  skip.push(runner, ...crowd.map((k) => k.g)); // the rail hides them from the water
+  skip.push(runner, ...crowd.map((k) => k.g), ...mon.skip); // the rail hides them from the water
   let mirrorAge = 9;
   const reflect = () => {
     mcam.projectionMatrix.copy(camera.projectionMatrix);
@@ -4784,7 +4797,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   const swing = (from, to, k) =>
     from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
   const near = [];
-  let turns = 0;
+  let turns = 0,
+    seen = near; // everyone nearby, and anything else on the path
   /** Messi's turn: after 40 to 90 s of running forward he comes from behind, passes and runs off ahead. False while he is away. */
   function messi(k, s, v, dt, still) {
     const pace = Math.abs(v),
@@ -4798,7 +4812,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       k.q = s + 6;
     } else if (!k.live) {
       if (!still && v > 0.3) k.wait -= dt;
-      if (k.wait > 0 || v <= 0.3 || s < 10 - LEAD || s > END - 60)
+      if (k.wait > 0 || v <= 0.3 || s < 10 - LEAD || s > END - 60 || mon.busy())
         return away();
       wear(MESSI_KITS[Math.random() < 0.5 ? 0 : 1]);
       k.live = true;
@@ -4818,11 +4832,24 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   }
   function people(s, v, dt, still, wide) {
     near.length = 0;
+    const bits = mon.update(
+      s,
+      v,
+      dt,
+      still,
+      state.night,
+      star.live,
+      self,
+      camera.aspect < 0.9,
+    );
     crowd.forEach((k) => {
       if (k.x) {
         if (!messi(k, s, v, dt, still)) return;
       } else {
-        if (!still) k.q += k.v * k.dir * dt;
+        if (!still) {
+          const go = mon.pace(k, dt); // may step them back, so it goes first
+          k.q += k.v * k.dir * dt * go;
+        }
         const span = AHEAD + BACK;
         const at = s - BACK + ((((k.q - s + BACK) % span) + span) % span);
         if (Math.abs(at - k.q) > 1) {
@@ -4841,33 +4868,34 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         k.lat = t ? 3.45 : k.side > 0 ? hi + 0.02 : lo - 0.02;
       }
       k.s = k.q;
-      k.vs = k.v * k.dir;
+      k.vs = k.v * k.dir * (k.go ?? 1);
       k.on = k.q > START + 10 && k.q < TIP - 1;
       k.g.visible = k.on && k.q > s - (wide ? BACK : 6.5) && k.q < s + AHEAD;
       if (k.on && Math.abs(k.q - s) < 72)
         near.push({ s: k.q, lat: k.lat, v: k.vs, k });
     });
     near.forEach((o) => (o.k.box = o));
+    seen = bits.length ? near.concat(bits) : near;
     self.s = s;
     self.v = v;
     const pace = Math.abs(v);
     if (pace > 0.05 || still)
       glide(
         self,
-        steer(null, s, v, self.lat, -0.75, 1.12, near),
+        steer(null, s, v, self.lat, -0.75, 1.12, seen),
         pace,
         dt,
         still,
       );
     else self.slip *= Math.exp(-dt * 9);
     const all = [
-      ...near,
+      ...seen,
       { s, lat: self.lat, v, gap: 1.08 },
       { ...lens, v, gap: 0.95 },
     ];
     near.forEach((o) => {
       const k = o.k;
-      if (!k.v) return;
+      if (!k.v || k.go < 0.3) return; // someone waiting for a lizard stays where they stand
       glide(k, steer(o, k.q, k.vs, k.lat, k.lane, 0.92, all), k.v, dt, still);
       o.lat = k.lat;
     });
@@ -4979,7 +5007,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       face = hd(s) + self.turn - (self.turn ? drift : -drift);
     self.yaw = still ? face : swing(self.yaw, face, 1 - Math.exp(-dt * 7));
     runner.rotation.set(
-      blend * clamp(slope * heading * 1.1, -0.05, 0.14),
+      blend * clamp(slope * heading * 1.1, -0.05, 0.14) -
+        0.17 * (self.jolt || 0), // leans back from a lizard
       self.yaw,
       blend * clamp(self.slip * 0.045, -0.09, 0.09) * (self.turn ? 1 : -1),
       "YXZ",
@@ -4990,7 +5019,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         to =
           still || spd < 0.3
             ? own
-            : steer(null, lens.s, v, lens.lat, own, 0.95, near);
+            : steer(null, lens.s, v, lens.lat, own, 0.95, seen);
       lens.lat = still
         ? own
         : lens.lat + (to - lens.lat) * (1 - Math.exp(-dt * (2.4 + spd * 0.12)));
@@ -5130,8 +5159,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       dir,
       side,
     }));
-    const star = crowd.find((k) => k.x);
     star.warm = true;
+    mon.warm = true;
     const full = ratio;
     ratio = 0.2;
     CW = 0;
@@ -5148,6 +5177,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     crowd.forEach((k, i) => Object.assign(k, keep[i], { yaw: null }));
     star.warm = false;
     star.live = false;
+    mon.warm = false;
   }
   /** Pick the sharpest picture this computer can draw in time, before anyone sees it. */
   function fit() {
@@ -5189,10 +5219,13 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   await tick(1);
   state.self = self;
   state.lens = lens;
+  state.monitors = mon;
   return {
     // outside this file metres count from the MRT exit
     frame: (m, ...rest) => frame(m - LEAD, ...rest),
     setNight,
+    /** a lizard is crossing just ahead: Auto-run waits */
+    blocked: () => mon.blocked,
     state,
     camera,
     scene,

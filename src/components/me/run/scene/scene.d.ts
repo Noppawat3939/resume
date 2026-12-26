@@ -10,6 +10,8 @@ export type RunScene = {
     look?: Look,
   ): void;
   setNight(night: boolean): void;
+  /** true while a lizard crosses the track just ahead, so Auto-run waits */
+  blocked(): boolean;
   dispose(): void;
 };
 
