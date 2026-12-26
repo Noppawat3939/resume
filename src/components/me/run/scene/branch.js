@@ -1,0 +1,510 @@
+// A side path at the zebra crossing of the Benjakitti track, off to the right as in a photograph of the real place, with a concrete
+// apron beside the track where people leave their bicycles. The run itself stays on the track; now and then a runner overtakes and
+// turns off into the side path, or comes out of it and joins the track. Here x and z are world metres; the track runs down -z at x = 0.
+import * as T from "three";
+import { clamp } from "./path.js";
+
+export const JUNCTION = 263.2; // s of the crossing
+const EDGE = 2.9, // half the width of the track
+  WIDE = 1.55, // half the width of the side path
+  CURL = 3.5, // radius of its corners where it meets the track
+  BEND = 10.5, // it straightens out heading this many metres ahead for every 30 out
+  OUT = 120, // where it is drawn to
+  PAD = [5.8, -275.5]; // the bicycle apron: out to x, ahead to z
+const f = (v) => v.toFixed(3);
+
+/** z of the middle of the side path, x metres right of the track's middle */
+const mid = (x) =>
+  -JUNCTION - BEND * (Math.sqrt(1 + ((x - EDGE) / 30) ** 2) - 1);
+const lean = (x) => {
+  const q = (x - EDGE) / 30;
+  return (BEND / 30) * (q / Math.sqrt(1 + q * q));
+};
+/** half the width of the paving at x, measured along z: wider at the mouth, where the corners curve round */
+const mouth = (x) => {
+  const d = Math.max(0, x - EDGE);
+  return (
+    WIDE * Math.hypot(1, lean(x)) +
+    (d < CURL
+      ? CURL - Math.sqrt(Math.max(0, CURL * CURL - (CURL - d) ** 2))
+      : 0)
+  );
+};
+/** On the side path or its apron, with `more` metres to spare. */
+export const onBranch = (x, z, more = 0) =>
+  x > EDGE - more &&
+  x < OUT + more &&
+  (Math.abs(z - mid(x)) < mouth(x) + more ||
+    (x < PAD[0] + more && z > PAD[1] - more && z < -JUNCTION + more));
+/** For the grass shader: c is the spot, m goes to 0 on the paving. */
+export const BRANCH_MASK = `{float bd=c.x-${f(EDGE)},bq=bd/30.,bs=sqrt(1.+bq*bq),bz=${f(-JUNCTION)}-${f(BEND)}*(bs-1.),bl=${f(BEND / 30)}*bq/bs,bc=max(bd,0.);
+float bw=${f(WIDE)}*sqrt(1.+bl*bl)+(bc<${f(CURL)}?${f(CURL)}-sqrt(max(0.,${f(CURL * CURL)}-(${f(CURL)}-bc)*(${f(CURL)}-bc))):0.);
+m*=1.-step(0.,bd)*step(c.x,${f(OUT)})*step(abs(c.y-bz),bw+.15);m*=1.-step(0.,bd)*step(c.x,${f(PAD[0] + 0.15)})*step(${f(PAD[1] - 0.15)},c.y)*step(c.y,${f(-JUNCTION)});}`;
+
+/** The paving, the bicycles and their racks, two lamps and a bench. */
+export function buildBranchPath({
+  tex,
+  std,
+  pool,
+  put,
+  plain,
+  W,
+  join,
+  bar,
+  steel,
+  steelDark,
+}) {
+  const Y = 0.37;
+  const pos = [],
+    uv = [],
+    idx = [];
+  // slices across the path, closer together round the corners; the apron is the ahead side of the first few
+  const xs = [];
+  for (let x = EDGE - 0.3; x < EDGE + CURL; x += 0.25) xs.push(x);
+  for (let x = EDGE + CURL; x <= OUT; x += 1.5) xs.push(x);
+  let run = 0,
+    last = xs[0];
+  const slice = (x, ahead) => {
+    run += Math.hypot(x - last, mid(x) - mid(last));
+    last = x;
+    const c = mid(x),
+      w = mouth(x),
+      k = 1 / Math.hypot(1, lean(x)),
+      n = pos.length / 3;
+    [ahead, c + w].forEach((z) => {
+      pos.push(x, Y, z);
+      uv.push((z - c) * k * 0.25, run * 0.25);
+    });
+    if (n) idx.push(n - 2, n - 1, n, n - 1, n + 1, n);
+  };
+  for (const x of xs) {
+    if (x > PAD[0] && last <= PAD[0]) {
+      slice(PAD[0], PAD[1]);
+      slice(PAD[0], mid(PAD[0]) - mouth(PAD[0]));
+    }
+    slice(x, x < PAD[0] ? PAD[1] : mid(x) - mouth(x));
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute(
+    "normal",
+    new T.Float32BufferAttribute(
+      pos.map((_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
+  g.setIndex(idx);
+  plain(
+    g,
+    std(
+      {
+        map: tex.pla_d,
+        normalMap: tex.pla_n,
+        color: 0xd2cfc6,
+        roughness: 0.88,
+      },
+      {
+        key: "branch",
+        // light concrete in slabs three metres long, worn darker here and there
+        color:
+          "{vec2 q=vMapUv*4.;float av=fwidth(q.y)+.004,far=1.-smoothstep(.06,.3,av);vec3 c=diffuseColor.rgb;c*=.9+.14*vns(vGW.xz*.5)+.07*vns(vGW.xz*3.7);c=mix(c,c*vec3(.82,.81,.77),smoothstep(.55,.8,vns(vGW.xz*.35+5.))*.55);float d=abs(fract(q.y/3.+.5)-.5)*3.;c*=1.-.38*(1.-smoothstep(.012,.012+av,d))*far;diffuseColor.rgb=c;}",
+      },
+    ),
+  );
+
+  // three racks on the apron, two bicycles leaning in them, wheels to the track
+  pool(
+    "rack",
+    join([
+      bar([-0.34, 0, 0], [-0.34, 0.74, 0], 0.045),
+      bar([0.34, 0, 0], [0.34, 0.74, 0], 0.045),
+      bar([-0.36, 0.74, 0], [0.36, 0.74, 0], 0.045),
+    ]),
+    steel,
+    { cast: true },
+  );
+  const wheel = new T.TorusGeometry(0.335, 0.022, 6, 26);
+  pool(
+    "bikeT",
+    join([
+      wheel.clone().translate(-0.53, 0.355, 0),
+      wheel.clone().translate(0.53, 0.355, 0),
+      bar([-0.2, 0.89, 0], [0.06, 0.89, 0], 0.11, 0.05),
+      bar([0.36, 0.98, -0.27], [0.36, 0.98, 0.27], 0.03),
+    ]),
+    steelDark,
+    { cast: true },
+  );
+  const hub = (x) => [x, 0.355, 0];
+  pool(
+    "bikeF",
+    join([
+      bar([-0.05, 0.3, 0], [-0.17, 0.84, 0], 0.035),
+      bar([-0.15, 0.78, 0], [0.38, 0.8, 0], 0.035),
+      bar([-0.05, 0.3, 0], [0.42, 0.66, 0], 0.04),
+      bar([-0.05, 0.3, 0.03], hub(-0.53), 0.025),
+      bar([-0.15, 0.77, 0.03], hub(-0.53), 0.022),
+      bar([0.42, 0.68, 0], hub(0.53), 0.03),
+      bar([0.38, 0.8, 0], [0.36, 0.98, 0], 0.03),
+      bar([0.39, 0.82, 0], [0.42, 0.66, 0], 0.045),
+    ]),
+    std({ roughness: 0.42, metalness: 0.35 }),
+    { cast: true },
+  );
+  [-267.6, -269.6, -271.6].forEach((z) =>
+    put("rack", W(4.45, Y, z, { ry: 0 })),
+  );
+  [
+    [-268.0, "#2f6fb0", 0.05],
+    [-271.95, "#e5e2da", -0.06],
+  ].forEach(([z, c, r]) => {
+    const m = W(4.4, Y, z, { ry: Math.PI + r, rx: 0.05 });
+    put("bikeT", m);
+    put("bikeF", m, new T.Color(c));
+  });
+  // lamps on the ahead side, their heads over the path; a bench on the near side, looking at it
+  for (const x of [13, 37]) {
+    const m = W(x, 0.35, mid(x) - mouth(x) - 0.55, { ry: -Math.PI / 2 });
+    put("lampPost", m);
+    put("lampGlow", m);
+  }
+  const bench = W(22, 0.35, mid(22) + mouth(22) + 0.9, { ry: Math.PI });
+  put("benchW", bench);
+  put("benchF", bench);
+}
+
+// ---- runners who leave the track here or join it
+const LEAVE = [196, JUNCTION - 9], // where the run must be for someone to set off behind it and turn in
+  JOIN = [176, JUNCTION - 14], // and for someone to set off down the side path
+  LANE = 1.35, // runners going the same way keep right
+  BACKWARD = -1.8; // those coming the other way, left
+const rr = (a, b) => a + Math.random() * (b - a);
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** A smooth line through [x, z] points, in steps of half a metre. */
+function line(pts) {
+  const c = new T.CatmullRomCurve3(
+      pts.map(([x, z]) => new T.Vector3(x, 0, z)),
+      false,
+      "centripetal",
+    ),
+    n = Math.max(2, Math.ceil(c.getLength() / 0.5));
+  const p = c.getSpacedPoints(n);
+  return {
+    x: p.map((v) => v.x),
+    z: p.map((v) => v.z),
+    len: c.getLength(),
+    step: c.getLength() / n,
+  };
+}
+
+/** Three runners from the crowd's looks. update() moves them and returns where they are on the track, for others to steer round. */
+export function buildBranchRunners({
+  scene,
+  cloneRig,
+  looks,
+  dress,
+  LOOKS,
+  SETS,
+  clips,
+  P,
+  dy,
+}) {
+  const bits = [],
+    out = { bits, skip: [] };
+  const crew = [3, 0, 5].map((li) => {
+    const L = LOOKS[li],
+      S = SETS[L.s],
+      body = cloneRig(looks[li]);
+    dress(body, L);
+    body.scale.setScalar((S.tall / S.h) * 0.97);
+    const g = new T.Group();
+    g.add(body);
+    g.visible = false;
+    g.rotation.order = "YXZ";
+    scene.add(g);
+    out.skip.push(g);
+    const mx = new T.AnimationMixer(body),
+      a = mx.clipAction(clips[L.go.find((c) => /run/.test(c))]),
+      ai = mx.clipAction(clips.idle);
+    a.play();
+    ai.play();
+    ai.setEffectiveWeight(0);
+    return {
+      g,
+      mx,
+      a,
+      ai,
+      on: false,
+      box: { s: 0, lat: 0, v: 0, gap: 0.92 },
+      casts: g.getObjectsByProperty("castShadow", true),
+    };
+  });
+  let time = 0,
+    nextLeave = 3,
+    nextJoin = 1;
+  const P0 = new T.Vector3(),
+    DIR = new T.Vector3();
+
+  const leave = (k, s, pace) =>
+    Object.assign(k, {
+      on: true,
+      role: "leave",
+      mode: "track",
+      q: s - 7.5, // just behind the camera, where nobody sees them appear
+      lat: LANE,
+      slip: 0,
+      dir: 1,
+      base: rr(2.9, 3.3),
+      v: clamp(pace + 1.5, 3, 5),
+      go: 1,
+      yaw: null,
+      path: line([
+        [LANE, -(JUNCTION - 6)],
+        [LANE + 0.15, -(JUNCTION - 2.4)],
+        [EDGE + 1.7, mid(EDGE + 1.7) + 0.45],
+        ...[8, 16, 28, 44, 62, 82, 102, OUT - 4].map((x) => [x, mid(x) + 0.5]),
+      ]),
+    });
+  // set off from far enough down the side path, or far enough out of the picture, that nobody sees them appear
+  const join = (k, s, cam, back) => {
+    const look = cam.getWorldDirection(DIR),
+      aim = Math.atan2(look.x, look.z),
+      half = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect) + 0.2;
+    let x0 = OUT - 4;
+    for (let x = 50; x < OUT - 4; x += 4) {
+      const dx = x - cam.position.x,
+        dz = mid(x) - cam.position.z,
+        d = Math.hypot(dx, dz),
+        off = Math.abs(wrap(Math.atan2(dx, dz) - aim));
+      if (d > 95 || off > half) {
+        x0 = x;
+        break;
+      }
+    }
+    const far = [102, 82, 62, 44, 28, 16, 9]
+      .filter((x) => x < x0 - 3)
+      .map((x) => [x, mid(x) - 0.5]);
+    const end = back
+      ? [
+          [EDGE + 0.6, mid(EDGE + 0.6) + 0.9],
+          [0.2, -(JUNCTION - 2.6)],
+          [BACKWARD, -(JUNCTION - 6)],
+        ]
+      : [
+          [EDGE + 1.6, mid(EDGE + 1.6) - 0.9],
+          [LANE + 0.2, -(JUNCTION + 2.8)],
+          [LANE, -(JUNCTION + 6)],
+        ];
+    const path = line([[x0, mid(x0) - 0.5], ...far, ...end]);
+    // the point where they step onto the track
+    let enter = path.x.length - 1;
+    while (enter > 0 && path.x[enter] < EDGE + 0.4) enter--;
+    Object.assign(k, {
+      on: true,
+      role: "join",
+      mode: "path",
+      u: 0,
+      path,
+      enter: enter * path.step,
+      lat: back ? BACKWARD : LANE,
+      slip: 0,
+      dir: back ? -1 : 1,
+      base: rr(2.7, 3.2),
+      v: 0,
+      go: 1,
+      yaw: null,
+    });
+    k.v = k.base;
+  };
+  const at = (k) => {
+    const p = k.path,
+      i = clamp(k.u / p.step, 0, p.x.length - 1.001),
+      j = Math.floor(i),
+      t = i - j;
+    return [
+      p.x[j] + (p.x[j + 1] - p.x[j]) * t,
+      p.z[j] + (p.z[j + 1] - p.z[j]) * t,
+      Math.atan2(p.x[j + 1] - p.x[j], p.z[j + 1] - p.z[j]),
+    ];
+  };
+
+  /**
+   * Move them on by dt. seen: everyone the run steers round last frame; self: the run's own runner. Returns their places on the track.
+   * steer and glide are the crowd's, so on the track they pick their line the same way.
+   */
+  out.update = (s, v, dt, still, wide, cam, seen, self, steer, glide) => {
+    bits.length = 0;
+    time += dt;
+    const pace = Math.abs(v),
+      free = crew.filter((k) => !k.on);
+    // not in the frame after a jump, while the camera is still where it was
+    if (!still && free.length && Math.abs(cam.position.z + s) < 12) {
+      if (
+        time > nextLeave &&
+        v > -0.1 &&
+        !wide &&
+        s > LEAVE[0] &&
+        s < LEAVE[1] &&
+        !crew.some((k) => k.on && k.role === "leave")
+      ) {
+        leave(free.pop(), s, pace);
+        nextLeave = time + rr(9, 16);
+      } else if (
+        time > nextJoin &&
+        s > JOIN[0] &&
+        s < JOIN[1] &&
+        crew.filter((k) => k.on && k.role === "join").length < 2
+      ) {
+        join(free.pop(), s, cam, Math.random() < 0.4);
+        nextJoin = time + rr(10, 17);
+      }
+    }
+    const all = [...seen, { s, lat: self.lat, v, gap: 1.08 }];
+    for (const k of crew) {
+      if (!k.on) continue;
+      let want = 1;
+      if (k.role === "leave" && k.mode === "track") {
+        // catch up from behind the camera, then settle to their own pace
+        k.v = k.q < s + 6 ? clamp(pace + 1.5, k.base, 5) : k.base;
+      }
+      if (
+        k.mode === "path" &&
+        k.role === "join" &&
+        k.u < k.enter &&
+        k.u > k.enter - 5
+      ) {
+        // wait at the edge of the track for a gap: a runner going the same way checks behind, one crossing to the far lane checks both ways
+        const lo = k.dir > 0 ? -5 : -9,
+          hi = k.dir > 0 ? 3 : 5;
+        if (
+          all.some(
+            (o) =>
+              o !== k.box &&
+              o.s - JUNCTION > lo &&
+              o.s - JUNCTION < hi &&
+              (k.dir > 0 ? o.lat > -0.2 : true),
+          )
+        )
+          want = 0;
+      }
+      if (still) want = k.go;
+      k.go += (want - k.go) * (1 - Math.exp(-dt * (want < k.go ? 5 : 2)));
+      const hold = clamp(1 - k.go / 0.35, 0, 1);
+      k.ai.setEffectiveWeight(hold);
+      k.a.setEffectiveWeight(1 - hold);
+      k.a.timeScale = (k.v / 2.75) * Math.max(k.go, 0.4);
+      const step = still ? 0 : k.v * k.go * dt;
+      let x, z, y, yaw;
+      if (k.mode === "track") {
+        k.q += step * k.dir;
+        if (k.role === "leave" && k.q >= JUNCTION - 6) {
+          k.mode = "path";
+          k.u = 0;
+          k.path.x[0] = k.lat;
+        } else {
+          glide(
+            k,
+            steer(
+              k.box,
+              k.q,
+              k.v * k.dir,
+              k.lat,
+              k.dir > 0 ? LANE : BACKWARD,
+              0.92,
+              all,
+            ),
+            k.v,
+            dt,
+            still,
+          );
+          P0.copy(P(k.q, k.lat, dy(k.q)));
+          x = P0.x;
+          y = P0.y;
+          z = P0.z;
+          yaw =
+            (k.dir > 0 ? Math.PI : 0) -
+            k.dir * Math.atan(k.slip / Math.max(k.v, 0.5)) * 0.8;
+        }
+      }
+      if (k.mode === "path") {
+        k.u += step;
+        if (k.role === "join" && k.u >= k.path.len) {
+          k.mode = "track";
+          k.q = -k.path.z[k.path.z.length - 1];
+          P0.copy(P(k.q, k.lat, dy(k.q)));
+          x = P0.x;
+          y = P0.y;
+          z = P0.z;
+          yaw = k.dir > 0 ? Math.PI : 0;
+        } else {
+          [x, z, yaw] = at(k);
+          const t = clamp((x - EDGE + 0.4) / 0.8, 0, 1);
+          y = dy(-z) * (1 - t) + 0.37 * t;
+        }
+      }
+      // done: at the far end of the side path, or off the track ahead or behind
+      const qq = k.mode === "track" ? k.q : -z;
+      if (
+        (k.mode === "path" && k.role === "leave" && k.u >= k.path.len) ||
+        qq > s + 110 ||
+        qq < s - 40 ||
+        (k.mode === "track" && k.q < s - 8.5 && !wide) ||
+        Math.abs(s - JUNCTION) > 170
+      ) {
+        k.on = false;
+        k.g.visible = false;
+        continue;
+      }
+      k.g.visible = k.mode === "path" || k.q > s - (wide ? 40 : 6.5);
+      k.g.position.set(x, y, z);
+      k.yaw =
+        k.yaw === null || still
+          ? yaw
+          : k.yaw + wrap(yaw - k.yaw) * (1 - Math.exp(-dt * 7));
+      k.g.rotation.set(0, k.yaw, 0);
+      // on the track, or about to step onto it: others steer round them
+      if (x < EDGE + 0.6) {
+        const b = k.box;
+        b.s = -z;
+        b.lat = x;
+        b.v = k.mode === "track" ? k.v * k.go * k.dir : 0;
+        bits.push(b);
+      }
+      if (!k.g.visible) continue;
+      const far = Math.hypot(x - cam.position.x, z - cam.position.z) > 30;
+      if (far !== k.far) {
+        k.far = far;
+        k.casts.forEach((o) => (o.castShadow = !far));
+      }
+      k.owed = (k.owed || 0) + dt;
+      if (!still && (!far || Math.round(time * 60) % 2 === 0)) {
+        k.mx.update(k.owed);
+        k.owed = 0;
+      }
+    }
+    return bits;
+  };
+  /** Anyone about? For tests. */
+  out.crew = crew;
+  /** For tests: send someone now. */
+  out.force = (what, s, back) => {
+    const k = crew.find((c) => !c.on);
+    if (!k) return;
+    if (what === "leave") leave(k, s, 0);
+    else
+      join(
+        k,
+        s,
+        {
+          position: { x: 0, z: -s },
+          getWorldDirection: (v) => v.set(0, 0, -1),
+          fov: 47,
+          aspect: 1.6,
+        },
+        back,
+      );
+  };
+  return out;
+}

@@ -15,6 +15,12 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
 import { TIP, WHITE, buildLake } from "./lake.js";
 import { buildMonitors } from "./monitor.js";
+import {
+  BRANCH_MASK,
+  buildBranchPath,
+  buildBranchRunners,
+  onBranch,
+} from "./branch.js";
 import { FROM, LEAD, at, clamp, dy, half, hd, px, ss } from "./path.js";
 
 // From MRT Lumphini through Lumphini Park and over the Green Bridge into Benjakitti Forest Park, Bangkok.
@@ -340,6 +346,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
     tank: 260,
     benchW: 120,
     benchF: 120,
+    rack: 110,
+    bikeT: 90,
+    bikeF: 90,
     bin: 140,
     egret: 170,
     egretD: 80,
@@ -1054,7 +1063,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
   tree("rain", W(-25, G0, -270, { ry: 1.2, sx: 9, sy: 10.5, sz: 9 }), LEAFC[1]);
   tree("small", W(-7.4, G0, -276, { ry: 1, sx: 3.6, sy: 4.6, sz: 3.6 }));
   tree("small", W(-8.6, G0, -283, { ry: 3, sx: 3.2, sy: 5, sz: 3.2 }));
-  tree("small", W(8.6, G0, -262, { ry: 3, sx: 4.6, sy: 4.4, sz: 4.6 }));
+  tree("small", W(9.4, G0, -268.8, { ry: 3, sx: 4.6, sy: 4.4, sz: 4.6 }));
   tree("small", W(9.8, G0, -258, { ry: 5, sx: 4, sy: 3.6, sz: 4 }));
   for (let i = 0; i < 90; i++) {
     const s = rr(172, 372),
@@ -1062,10 +1071,15 @@ export async function createGreenMile(canvas, A, opt = {}) {
       x = q * rr(24, 110),
       h = rr(8, 13);
     if (q < 0 && x > -84 && s > 226 && s < 356) continue;
-    tree(
-      R() < 0.55 ? "wide" : "rain",
-      W(x, G0, -s, { ry: rr(0, 6.28), sx: h * 1.1, sy: h, sz: h * 1.1 }),
-    );
+    const kind = R() < 0.55 ? "wide" : "rain",
+      m = W(x, G0, -s, { ry: rr(0, 6.28), sx: h * 1.1, sy: h, sz: h * 1.1 }),
+      c = pick(LEAFC);
+    if (onBranch(x, -s, h * 0.45)) {
+      R(); // as the tree would have, so everything after keeps its place
+      R();
+      continue;
+    }
+    tree(kind, m, c);
   }
   for (let i = 0; i < 26; i++) {
     const h = rr(8, 12);
@@ -1382,25 +1396,23 @@ export async function createGreenMile(canvas, A, opt = {}) {
   // short turf along the track edges, so the asphalt does not end in a ruler line
   for (let s = T0 - 10; s < T1 + 14; s += 0.16)
     [-1, 1].forEach((q) => {
-      const l = q * (R() < 0.55 ? rr(2.92, 3.3) : rr(3.2, 9));
-      put(
-        "grass",
-        M(s, l, 0.3, {
+      const l = q * (R() < 0.55 ? rr(2.92, 3.3) : rr(3.2, 9)),
+        m = M(s, l, 0.3, {
           ry: rr(0, 6),
           sx: rr(0.3, 0.6),
           sy: rr(0.12, 0.26),
           sz: rr(0.3, 0.6),
         }),
-        new T.Color().setHSL(rr(0.25, 0.31), 0.55, rr(0.42, 0.6)),
-      );
+        c = new T.Color().setHSL(rr(0.25, 0.31), 0.55, rr(0.42, 0.6));
+      if (!onBranch(l, -s, 0.2)) put("grass", m, c); // not on the side path; the draws above keep the random sequence as it was
     });
-  // the footpath over the zebra crossing
+  // the footpath over the zebra crossing, to the left; branch.js has the side path to the right
   {
     const pos = [],
       uv = [],
       idx = [];
     let i = 0;
-    for (let x = -95; x <= 95; x += 2.5, i++) {
+    for (let x = -95; x <= 0; x += 2.5, i++) {
       const z =
         -263.2 -
         (Math.abs(x) > 3
@@ -3701,7 +3713,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
             env: 0.8,
             uniforms: { uEye },
             vhead: `attribute vec4 aO;uniform vec3 uEye;varying vec3 vB;float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}`,
-            vbegin: `{vec2 TT=vec2(26.,30.);vec2 c=aO.xy+TT*floor((uEye.xz-aO.xy)/TT+.5);float ax=abs(c.x),m=step(3.03,ax)*step(205.5,-c.y)*step(-c.y,351.);float zc=-263.2+(ax>3.?sign(c.x)*5.5*sin((ax-3.)/24.):0.);m*=step(.98,abs(c.y-zc));vec2 e=abs(c-uEye.xz)/TT*2.;m*=smoothstep(1.,.72,max(e.x,e.y));float bare=smoothstep(.66,.8,vn(c*.16+9.)*.7+vn(c*1.4)*.3),w=vn(c*.7)*.6+vn(c*2.3)*.4;float h=aO.w*(.035+.075*w)*(1.-.85*bare)*(1.+.7*smoothstep(3.7,3.05,ax))*m;float C=cos(aO.z),S=sin(aO.z);vec3 p=vec3(position.x*C+position.z*S,position.y,position.z*C-position.x*S);p.xz*=m;float wd=sin(uTime*1.7+c.x*.8+c.y*.45)*.5+sin(uTime*2.9+c.x*2.1)*.25;transformed=vec3(c.x+p.x+wd*.02*p.y*p.y,.345+p.y*h,c.y+p.z);vB=vec3(position.y,hs(c),w);}`,
+            vbegin: `{vec2 TT=vec2(26.,30.);vec2 c=aO.xy+TT*floor((uEye.xz-aO.xy)/TT+.5);float ax=abs(c.x),m=step(3.03,ax)*step(205.5,-c.y)*step(-c.y,351.);float zc=-263.2+(ax>3.?sign(c.x)*5.5*sin((ax-3.)/24.):0.);m*=max(step(.98,abs(c.y-zc)),step(0.,c.x));${BRANCH_MASK}vec2 e=abs(c-uEye.xz)/TT*2.;m*=smoothstep(1.,.72,max(e.x,e.y));float bare=smoothstep(.66,.8,vn(c*.16+9.)*.7+vn(c*1.4)*.3),w=vn(c*.7)*.6+vn(c*2.3)*.4;float h=aO.w*(.035+.075*w)*(1.-.85*bare)*(1.+.7*smoothstep(3.7,3.05,ax))*m;float C=cos(aO.z),S=sin(aO.z);vec3 p=vec3(position.x*C+position.z*S,position.y,position.z*C-position.x*S);p.xz*=m;float wd=sin(uTime*1.7+c.x*.8+c.y*.45)*.5+sin(uTime*2.9+c.x*2.1)*.25;transformed=vec3(c.x+p.x+wd*.02*p.y*p.y,.345+p.y*h,c.y+p.z);vB=vec3(position.y,hs(c),w);}`,
             fhead: "varying vec3 vB;",
             color:
               "diffuseColor.rgb=mix(vec3(.062,.098,.022),mix(vec3(.13,.205,.045),vec3(.23,.255,.085),vB.y*.65+.35*vB.z),smoothstep(0.,1.,vB.x));",
@@ -3851,6 +3863,18 @@ export async function createGreenMile(canvas, A, opt = {}) {
       put("sign", m);
       put("signB", m);
     }
+    buildBranchPath({
+      tex,
+      std,
+      pool,
+      put,
+      plain,
+      W,
+      join,
+      bar,
+      steel,
+      steelDark,
+    });
     // egrets wade in the shallows, and a few birds cross the sky by day
     const oval = (x, y, z, a, b, c, rx = 0) =>
       new T.SphereGeometry(1, 14, 10)
@@ -4491,6 +4515,18 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     SETS,
     clips,
   });
+  // runners who turn off into the side path at the zebra crossing, or come out of it: built after the lizards for the same reason
+  const branch = buildBranchRunners({
+    scene,
+    cloneRig,
+    looks,
+    dress,
+    LOOKS,
+    SETS,
+    clips,
+    P,
+    dy,
+  });
   await tick(0.88);
 
   // ---- sky
@@ -4688,7 +4724,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     if (o.userData.noMirror || o === water || o === pond) skip.push(o);
     if (o.userData.far) small.push(o);
   });
-  skip.push(runner, ...crowd.map((k) => k.g), ...mon.skip); // the rail hides them from the water
+  skip.push(runner, ...crowd.map((k) => k.g), ...mon.skip, ...branch.skip); // the rail hides them from the water
   let mirrorAge = 9;
   const reflect = () => {
     mcam.projectionMatrix.copy(camera.projectionMatrix);
@@ -4831,6 +4867,19 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     return true;
   }
   function people(s, v, dt, still, wide) {
+    // before near is emptied: seen may be the same list
+    const turning = branch.update(
+      s,
+      v,
+      dt,
+      still,
+      wide,
+      camera,
+      seen,
+      self,
+      steer,
+      glide,
+    );
     near.length = 0;
     const bits = mon.update(
       s,
@@ -4875,7 +4924,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         near.push({ s: k.q, lat: k.lat, v: k.vs, k });
     });
     near.forEach((o) => (o.k.box = o));
-    seen = bits.length ? near.concat(bits) : near;
+    seen = bits.length || turning.length ? near.concat(bits, turning) : near;
     self.s = s;
     self.v = v;
     const pace = Math.abs(v);
@@ -5220,6 +5269,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   state.self = self;
   state.lens = lens;
   state.monitors = mon;
+  state.branch = branch;
   return {
     // outside this file metres count from the MRT exit
     frame: (m, ...rest) => frame(m - LEAD, ...rest),
