@@ -1,3 +1,4 @@
+import { Breath } from "~/components/me/run/breath";
 import type { Finish } from "./finish-card";
 import type { Look, RunScene } from "./scene/scene";
 import {
@@ -83,6 +84,7 @@ export class RunController {
   private jumpTo: number | null = null; // a button is carrying the view there: that is not running
   private finish: Finish | null = null;
   private fadeFrom = 0; // when the card began to fade
+  private breath = new Breath();
 
   constructor(
     private el: RunElements,
@@ -120,6 +122,12 @@ export class RunController {
     Object.values(this.timers).forEach(clearTimeout);
     this.scene?.dispose();
     this.scene = null;
+    this.breath.destroy();
+  }
+
+  /** The runner's breathing, off until asked for. Call from a click: browsers only start sound from one. */
+  setSound(on: boolean) {
+    this.breath.setOn(on);
   }
 
   // ---- controls
@@ -466,6 +474,12 @@ export class RunController {
       (1 - Math.exp(-dt * 8));
     this.turn(now, dt, still);
     this.track(dt, now, was, still);
+    // a jump to a stop is not running, and with reduced motion the runner steps rather than runs
+    this.breath.update(
+      still || this.jumpTo !== null ? 0 : this.speed,
+      grade(this.pos),
+      dt,
+    );
 
     const key = [
       this.cover(now),

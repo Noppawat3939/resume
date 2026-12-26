@@ -23,6 +23,7 @@ export default function BangkokRun() {
   const loading = status === "Loading the run";
   const [calm, setCalm] = useState(false);
   const [finish, setFinish] = useState<Finish | null>(null);
+  const [sound, setSound] = useState(false);
 
   const ref =
     <K extends keyof RunElements>(name: K) =>
@@ -46,6 +47,10 @@ export default function BangkokRun() {
   }, []);
 
   const toggleAuto = () => run.current?.toggleAuto();
+  const toggleSound = () => {
+    setSound(!sound);
+    run.current?.setSound(!sound);
+  };
 
   return (
     <div
@@ -146,13 +151,45 @@ export default function BangkokRun() {
             <strong className="inline-flex min-h-11 items-center font-semibold [text-shadow:0_1px_8px_rgba(0,0,0,.7)]">
               Noppawat C.
             </strong>
-            <button
-              type="button"
-              onClick={() => run.current?.goTo(LAST)}
-              className={`${button.white} pointer-events-auto`}
-            >
-              Email me
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={sound}
+                aria-label="Breathing sound"
+                title={
+                  sound ? "Turn the breathing off" : "Hear the runner breathe"
+                }
+                onClick={toggleSound}
+                className={`${button.dark} pointer-events-auto w-11 !px-0`}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M4 9h3.5L12 5v14l-4.5-4H4z" fill="currentColor" />
+                  <path
+                    d={
+                      sound
+                        ? "M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"
+                        : "M15.5 9.5l5 5m0-5-5 5"
+                    }
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => run.current?.goTo(LAST)}
+                className={`${button.white} pointer-events-auto`}
+              >
+                Email me
+              </button>
+            </div>
           </header>
 
           <div
