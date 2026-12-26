@@ -32,6 +32,31 @@ Teach For Thailand is a non-profit organization committed to creating equitable 
 
 ## /me page — new copy
 
+### The run: opening and subtitles (in order along the route)
+
+One numbered line is one subtitle on screen: **title** (small line) / text. Keep the text to about 25 words, and split
+anything longer into another line. Subtitles spread evenly along the route by themselves, so lines can be added or removed.
+Dates and positions of the companies come from the work experience above.
+
+0. **I design, build and ship systems, websites and mobile apps.** / Software engineer. React, Next.js and Node.js. / Scroll to run, drag to look around.
+1. **I’m Noppawat, a software engineer in Bangkok** / I build web, backend and mobile products at Remobie.
+2. **I started out with people** (2015 – 2021) / I studied HR at Prince of Songkla University, then joined Teach For Thailand, a non-profit working for equal chances in education.
+3. **Two years in the classroom** (Teach For Thailand) / I taught in an underserved school, planning lessons and working with teachers and the community. It taught me to find the real need behind a request.
+4. **Then I taught myself to code** / I moved from people work to software on my own, and kept the habit of planning before acting.
+5. **Magic Box Solutions** (position, dates) / Web and mobile apps for several clients, in React, Next.js and React Native.
+6. **From design to delivery** (Magic Box Solutions) / I turned Figma designs into responsive components and connected REST APIs, working with designers, QA, PMs and outsourced backend teams.
+7. **Remobie** (position, dates) / A trade-in platform for second-hand electronics, live in Thailand and Malaysia. It connects retail branches with a remote assessment team.
+8. **The systems behind the trade-in** (Remobie) / I designed and built core backoffice systems: warehouse and inventory, payments with a commission engine, and APIs for partners.
+9. **Ready before the campaign starts** (Remobie) / I built the system that matches orders, and a simulator that load-tests it at 10k+ orders a day.
+10. **For customers and branch staff** (Remobie) / An order flow with photo upload and M-Pay and ShopeePay Later payments, a trade-in website, and a React Native app for staff.
+11. **Inside partner sites and phone wallets** (Remobie) / A pricing widget on AIS’s site, our first partner-site integration, and Apple and Google Wallet passes for pre-order launches.
+12. **Keeping it running** (Remobie) / I trace production incidents in CloudWatch and drive the fixes. AI helps me clarify requirements, check plans, and write unit tests.
+13. **Skills** (first half of the CV list)
+14. **Tools** (second half of the CV list)
+15. **Let’s talk.** / Buttons: Copy my email, Full CV, and **Run a lap** (optional: down the steps and once round the fountain plaza, with no subtitles; "Let’s talk." comes back at the end)
+
+In My view, turning round (more than about 120°) makes the run go back that way: scrolling down always runs the way you face. "Face forward" turns round again. The slope label follows the way you run: Uphill, Downhill, Up the steps, Down the steps.
+
 ### Hero
 
 Headline: I design, build and ship **systems.** / **websites.** / **mobile apps.** (last word rotates in step with the showcase)
