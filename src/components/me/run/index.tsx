@@ -5,6 +5,7 @@ import posterNight from "~/assets/bangkok-run/poster-night.jpg";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import ContactPanel from "./contact-panel";
+import FinishCard, { type Finish } from "./finish-card";
 import { STOPS } from "./content";
 import { ROUTE, STOPS_AT, metresToPixels } from "./route";
 import { RunController, type RunElements } from "./run-controller";
@@ -21,6 +22,7 @@ export default function BangkokRun() {
   const [status, setStatus] = useState("");
   const loading = status === "Loading the run";
   const [calm, setCalm] = useState(false);
+  const [finish, setFinish] = useState<Finish | null>(null);
 
   const ref =
     <K extends keyof RunElements>(name: K) =>
@@ -34,6 +36,7 @@ export default function BangkokRun() {
       onCalm: setCalm,
       onNight: setNight,
       onStatus: setStatus,
+      onFinish: setFinish,
     });
     run.current = c;
     return () => {
@@ -101,6 +104,8 @@ export default function BangkokRun() {
               <span ref={ref("load")} aria-hidden="true" />
             </p>
           </div>
+
+          <FinishCard finish={finish} />
 
           <main ref={ref("main")}>
             <TitleCard index={0}>

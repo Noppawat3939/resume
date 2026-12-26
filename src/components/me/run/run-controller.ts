@@ -1,3 +1,4 @@
+import type { Finish } from "./finish-card";
 import type { Look, RunScene } from "./scene/scene";
 import {
   ROUTE,
@@ -24,7 +25,12 @@ export type RunEvents = {
   onCalm(calm: boolean): void;
   onNight(night: boolean): void;
   onStatus(text: string): void;
+  /** the summary at the finish: shown, fading, or gone (null) */
+  onFinish(finish: Finish | null): void;
 };
+
+const HOLD = 1400 + 3000; // the line draws, then the card stays 3 s
+const FADE = 400;
 
 type Hand = {
   id: number;
@@ -70,6 +76,14 @@ export class RunController {
   private back = false; // turning back because the run went on
   private away = false;
 
+  // the run so far, for the summary at the finish
+  private ran = 0; // metres moved
+  private moving = 0; // seconds spent moving
+  private armed = false; // started far enough back for the finish to count
+  private jumpTo: number | null = null; // a button is carrying the view there: that is not running
+  private finish: Finish | null = null;
+  private fadeFrom = 0; // when the card began to fade
+
   constructor(
     private el: RunElements,
     private events: RunEvents,
@@ -94,6 +108,10 @@ export class RunController {
     this.frameId = requestAnimationFrame(loop);
     this.listen();
     this.build();
+    // a tap anywhere puts the summary away early
+    el.scroller.addEventListener("pointerdown", () => this.closeFinish(), {
+      signal: this.abort.signal,
+    });
   }
 
   destroy() {
@@ -106,10 +124,16 @@ export class RunController {
 
   // ---- controls
 
-  goTo(stop: number) {
+  /** Go to a stop. `stepped` is true when that is how the visitor runs (Next stop, with reduced motion); a jump is not a run. */
+  goTo(stop: number, stepped = false) {
     this.setAuto(false);
+    const top = metresToPixels(STOPS_AT[stop]);
+    if (!stepped) {
+      this.jumpTo = top;
+      this.armed = false;
+    }
     this.el.scroller.scrollTo({
-      top: metresToPixels(STOPS_AT[stop]),
+      top,
       behavior: this.motion.matches ? "auto" : "smooth",
     });
   }
@@ -126,7 +150,7 @@ export class RunController {
     if (!this.auto && this.motion.matches) {
       const at = pixelsToMetres(el.scrollTop);
       const next = STOPS_AT.findIndex((stop) => stop > at + 1);
-      return this.goTo(next < 0 ? STOPS_AT.length - 1 : next);
+      return this.goTo(next < 0 ? STOPS_AT.length - 1 : next, true);
     }
     if (!this.auto && el.scrollTop >= el.scrollHeight - el.clientHeight - 4)
       el.scrollTop = 0;
@@ -441,8 +465,10 @@ export class RunController {
       ((this.pos - was) / Math.max(dt, 0.001) - this.speed) *
       (1 - Math.exp(-dt * 8));
     this.turn(now, dt, still);
+    this.track(dt, now, was, still);
 
     const key = [
+      this.cover(now),
       this.pos,
       W,
       canvas.clientHeight,
@@ -453,8 +479,50 @@ export class RunController {
     if (still && key === this.key) return;
     this.key = key;
     this.scene?.frame(this.pos, still ? 0 : this.speed, dt, still, this.look);
-    this.placePanels(this.pos);
+    this.placePanels(this.pos, now);
     this.showProgress(this.pos);
+  }
+
+  /** Distance and moving time of this run, and the summary when it reaches the finish. */
+  private track(dt: number, now: number, was: number, still: boolean) {
+    const top = this.el.scroller.scrollTop;
+    if (this.jumpTo !== null && Math.abs(top - this.jumpTo) < 2)
+      this.jumpTo = null;
+    if (this.pos < 1) this.ran = this.moving = 0; // back at the start: a new run
+    if (this.jumpTo === null) {
+      this.ran += Math.abs(this.pos - was);
+      // with reduced motion the runner steps from stop to stop, so the clock simply runs
+      if (still || Math.abs(this.speed) > 0.3) this.moving += dt;
+      if (this.pos < ROUTE - 115) this.armed = true;
+    }
+    if (this.armed && this.jumpTo === null && this.pos >= ROUTE - 0.5) {
+      this.armed = false;
+      this.finish = { metres: this.ran, seconds: this.moving, closing: false };
+      this.events.onFinish(this.finish);
+      clearTimeout(this.timers.finish);
+      this.timers.finish = setTimeout(() => this.closeFinish(), HOLD);
+    }
+    if (this.finish && !this.finish.closing && this.pos < ROUTE - 3)
+      this.closeFinish();
+    if (this.finish?.closing && now - this.fadeFrom > FADE) {
+      this.finish = null;
+      this.events.onFinish(null);
+    }
+  }
+
+  private closeFinish() {
+    if (!this.finish || this.finish.closing) return;
+    clearTimeout(this.timers.finish);
+    this.fadeFrom = performance.now() - (this.motion.matches ? FADE : 0);
+    this.finish = { ...this.finish, closing: true };
+    this.events.onFinish(this.finish);
+  }
+
+  /** How much the summary still covers the last words: 1 while it shows, down to 0 as it fades. */
+  private cover(now: number) {
+    if (!this.finish) return 0;
+    if (!this.finish.closing) return 1;
+    return clamp(1 - (now - this.fadeFrom) / FADE, 0, 1);
   }
 
   private runAlone(dt: number) {
@@ -473,14 +541,16 @@ export class RunController {
   }
 
   /** Words fade in and out in place, like film subtitles, and never two at once. */
-  private placePanels(m: number) {
+  private placePanels(m: number, now: number) {
     this.cards.forEach((card, i) => {
       const off = offStop(i, m);
       // each card holds for about two thirds of the way to its neighbours, leaving a short stretch with no words in between
       const come = i === 0 ? 1 : clamp((off + 0.34) / 0.08, 0, 1);
       const go =
         i === STOPS_AT.length - 1 ? 0 : clamp((off - 0.26) / 0.08, 0, 1);
-      const show = come * (1 - go);
+      // the last words wait for the summary to go
+      const show =
+        come * (1 - go) * (i === STOPS_AT.length - 1 ? 1 - this.cover(now) : 1);
       card.style.visibility = show > 0.02 ? "visible" : "hidden";
       card.style.opacity = show.toFixed(3);
     });
