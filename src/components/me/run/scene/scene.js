@@ -14,6 +14,7 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
 import { buildArrivals } from "./arrivals.js";
+import { SHORT, TAIL, pacer, sway } from "./hair.js";
 import { TIP, buildLake } from "./lake.js";
 import { STEPS, lapAt } from "./lap.js";
 import { buildResting } from "./resting.js";
@@ -4128,6 +4129,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     c.tracks = c.tracks.filter((t) => !/MotionExtraction/.test(t.name));
     clips[n] = c;
   });
+  const hair = sway(new T.Vector4()); // the runner's
   const body = async (n, maps) => {
     const g = (await loader.parseAsync(bytes(A[n + ".glb"]).buffer, "")).scene;
     g.traverse((o) => {
@@ -4169,7 +4171,10 @@ export async function createGreenMile(canvas, A, opt = {}) {
         run_chain: () => ({ color: 0xe4e8ea, metalness: 1, roughness: 0.26 }),
       }[nm];
       if (worn) {
-        o.material = std(worn());
+        o.material =
+          nm === "run_hair"
+            ? std(worn(), { ...SHORT, uniforms: hair.uniforms })
+            : std(worn());
         o.castShadow = /hair|shoe|metal|band/.test(nm);
         return;
       }
@@ -4342,7 +4347,14 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     drop.forEach((o) => o.removeFromParent());
     return g;
   });
+  const tails = []; // every ponytail in the crowd
   const dress = (g, L) => {
+    const tail =
+      L.s === "w" && Object.assign(sway(new T.Vector4()), { g, pace: pacer() });
+    if (tail) {
+      tails.push(tail);
+      g.userData.tail = tail;
+    }
     const S = SETS[L.s],
       // men carry their kit coordinates in _kit: their vertices placed on the women's bones
       kit = {
@@ -4370,12 +4382,15 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           ? std({ map: tex[L.s + "_neck"], roughness: 0.72 }, kit)
           : /head/.test(o.name)
             ? std({ map: tex[L.s + "_h" + L.n], roughness: 0.6 })
-            : std({
-                map: tex[L.s + "_o" + L.n],
-                alphaTest: 0.6,
-                side: T.DoubleSide,
-                roughness: 0.8,
-              });
+            : std(
+                {
+                  map: tex[L.s + "_o" + L.n],
+                  alphaTest: 0.6,
+                  side: T.DoubleSide,
+                  roughness: 0.8,
+                },
+                tail ? { ...TAIL, uniforms: tail.uniforms } : undefined,
+              );
     });
   };
   const crowd = [];
@@ -4408,6 +4423,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       a = m.clipAction(clips[clip]);
     a.timeScale = v ? v / (kind === "run" ? 2.75 : 1.3) : rr(0.9, 1.1);
     a.play();
+    if (body.userData.tail) body.userData.tail.a = a;
     a.time = R() * a.getClip().duration;
     const dir = i % 3 ? 1 : -1;
     g.visible = false;
@@ -5343,6 +5359,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       }
     });
   }
+  /** How far through the stride, both steps of it, in radians. */
+  const stride = (a) => (a.time / a.getClip().duration) * 2 * Math.PI;
   function frame(s, v, dt, still, look) {
     if (flag) lighten();
     const yaw = look ? look.yaw : 0,
@@ -5376,6 +5394,11 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     aIdle.setEffectiveWeight(1 - blend * Math.min(1, reach));
     aRun.timeScale = Math.min(spd / (3.06 * reach), 2.1);
     mix.update(dt);
+    hair.update(spd, stride(aRun), dt, still);
+    for (const t of tails) {
+      const { 12: x, 14: z } = t.g.matrixWorld.elements;
+      t.update(t.pace({ x, z }, dt), t.a ? stride(t.a) : 0, dt, still);
+    }
     runner.position.copy(wayAt(s, lat, wayUp(s))); // scrolling back turns the runner round instead of running in reverse
     self.rest = spd > 0.35 ? 0 : self.rest + dt;
     if (v < -0.35 && !still) self.turn = 0;

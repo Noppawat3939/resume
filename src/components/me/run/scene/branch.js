@@ -387,6 +387,7 @@ export function buildBranchRunners({
       a = mx.clipAction(clips[L.go.find((c) => /run/.test(c))]),
       ai = mx.clipAction(clips.idle);
     a.play();
+    if (body.userData.tail) body.userData.tail.a = a;
     ai.play();
     ai.setEffectiveWeight(0);
     return {
