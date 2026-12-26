@@ -4648,12 +4648,31 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       uC: { value: new T.Vector2(0.5, 0.52) },
       tAO: { value: null },
       tGlow: { value: null },
+      uGlass: { value: 0 }, // 1 when seen through the runner's own glasses
+      uAspect: { value: 1.6 },
     },
     vertexShader:
       "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
-    fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float uT,uBlur,uExp,uN;uniform vec2 uC;uniform sampler2D tAO,tGlow;
+    fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform float uT,uBlur,uExp,uN;uniform vec2 uC;uniform sampler2D tAO,tGlow;uniform float uGlass,uAspect;
     vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-    void main(){vec2 d=v-uC;float r=length(d);vec3 c=vec3(0.);float j=h(v*977.+uT);int n=uBlur*smoothstep(.12,.75,r)<.002?1:9;for(int i=0;i<n;i++){float t=(float(i)+j)/9.;vec2 q=v-d*t*uBlur*smoothstep(.12,.75,r);vec2 ca=d*r*.002;c+=vec3(texture2D(tDiffuse,q+ca).r,texture2D(tDiffuse,q).g,texture2D(tDiffuse,q-ca).b);}c/=float(n);c+=texture2D(tGlow,v).rgb;c*=mix(1.,texture2D(tAO,v).r,.9);
+    // The runner's glasses, as the wearer sees them: both lenses melt into one wide window with a dip over the nose.
+    // 1 on the edge of the lens, less inside. Measured from the height of the picture, so a phone shows only the middle of it.
+    float lens(vec2 u){vec2 p=(u-.5)*2.;float x=sqrt(p.x*p.x*uAspect*uAspect+.002),up=smoothstep(-.12,.12,p.y),c=mix(.72,.5,up);
+      vec2 q=vec2(abs(x-c)/(1.52-c),abs(p.y)/mix(.93,.9,up));q.x*=mix(1.,mix(.97,.74,up),step(x,c));return pow(pow(q.x,3.2)+pow(q.y,3.2),.3125);}
+    void main(){vec2 seen=v;float f=uGlass>.5?lens(v):0.,in1=1.-smoothstep(.985,1.,f);
+      // a lens for short sight makes the world a little smaller than it looks beside it
+      vec2 v=uGlass>.5?mix(.5+(seen-.5)*.978,seen,in1):seen;vec2 d=v-uC;float r=length(d);vec3 c=vec3(0.);float j=h(v*977.+uT);int n=uBlur*smoothstep(.12,.75,r)<.002?1:9;for(int i=0;i<n;i++){float t=(float(i)+j)/9.;vec2 q=v-d*t*uBlur*smoothstep(.12,.75,r);vec2 ca=d*r*.002;c+=vec3(texture2D(tDiffuse,q+ca).r,texture2D(tDiffuse,q).g,texture2D(tDiffuse,q-ca).b);}c/=float(n);
+      // beside the lens the eye is on its own, and everything is soft
+      if(f>.985){vec3 b=vec3(0.);for(int i=0;i<16;i++){float a=float(i)*2.39996+j*.6,k=sqrt((float(i)+.5)/16.)*.013;b+=min(texture2D(tDiffuse,v+vec2(cos(a)/uAspect,sin(a))*k).rgb,vec3(6.));}c=mix(b/16.,c,in1);}
+      c+=texture2D(tGlow,v).rgb;c*=mix(1.,texture2D(tAO,v).r,.9);
+      if(uGlass>.5){
+        // lamps mirrored faintly in the coating
+        c+=in1*min(texture2D(tGlow,1.-seen).rgb,vec3(.3))*vec3(.025,.07,.04);
+        // the thin metal rim, too close to the eye to be sharp, and softer still over the nose
+        float nose=smoothstep(.34,.0,length((seen-vec2(.5,.1))*vec2(uAspect,1.))),w=mix(.03,.075,nose),m=smoothstep(w,0.,abs(f-1.02))*mix(.82,.5,nose);
+        vec3 rim=mix(vec3(.05,.043,.035),vec3(.32,.27,.2),.6*smoothstep(.012,0.,abs(f-1.03)))*mix(1.,.16,uN);
+        c=mix(c,rim*(.5+1.1*seen.y),m);c*=1.-.3*smoothstep(.24,.02,length((seen-vec2(.5,-.02))*vec2(uAspect,.9)));
+      }
       c*=uExp;c*=1.-mix(.24,.4,uN)*smoothstep(.35,.95,r);c=aces(c);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(c,smoothstep(0.,1.,c),mix(.16,.0,uN));c=mix(c,c*mix(vec3(.97,1.,1.05),vec3(.93,1.,1.08),uN),(1.-l)*.5);c=mix(vec3(l),c,mix(.97,1.02,uN));c+=(h(v*vec2(1613.,997.)+fract(uT)*7.)-.5)*mix(.007,.008,uN);c=mix(c*12.92,1.055*pow(max(c,0.),vec3(1./2.4))-.055,step(.0031308,c));gl_FragColor=vec4(c,1.);}`,
   });
   grade.uniforms.tGlow.value = bloom.texture; // ShaderPass copies its uniforms and drops render textures
@@ -4835,6 +4854,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     late = 0, // share of the last frames that missed their turn
     frames = 0,
     flag = null,
+    eyes = false, // seen through the runner's own eyes
     behind = false, // the chip cannot keep up: shadows are redrawn half as often too
     blend = 0,
     time = 0;
@@ -5199,7 +5219,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     shared.uTime.value = still ? 1 : time;
     camera.aspect = CW / CH;
     const tall = camera.aspect < 0.9;
-    camera.fov = tall ? 60 : 47;
+    camera.fov = eyes ? (tall ? 74 : 62) : tall ? 60 : 47;
+    grade.uniforms.uAspect.value = camera.aspect;
     camera.updateProjectionMatrix();
     people(s, v, dt, still, wide);
     const lat = self.lat,
@@ -5273,7 +5294,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     camera.up.set(0, 1, 0);
     camera.lookAt(aim);
     camera.updateMatrixWorld();
-    if (tall) {
+    if (tall && !eyes) {
       const n = runner.position.clone().project(camera).x,
         o = n - clamp(n, -0.5, 0.5);
       if (o) {
@@ -5287,6 +5308,29 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         camera.lookAt(aim);
         camera.updateMatrixWorld();
       }
+    }
+    if (eyes) {
+      // at the runner's eyes, looking at the ground some way ahead; the head dips with every step and leans with every other one
+      const lean = still
+          ? 0
+          : Math.sin(aRun.time * ((2 * Math.PI) / clips.run.duration)) * blend,
+        // the head's own rise and fall, calmer when the legs go faster than anyone's
+        rise = still
+          ? 0
+          : (head.getWorldPosition(aim).y - runner.position.y - HEAD) *
+            Math.min(1, 1.3 / Math.max(aRun.timeScale, 0.1));
+      eye.copy(
+        P(
+          s + 0.12,
+          lat + lean * 0.018,
+          dy(s) + 1.66 + clamp(rise, -0.08, 0.14),
+        ),
+      );
+      aim.copy(P(s + 13, lat * 0.6, dy(s + 13) + 1.12));
+      camera.position.copy(eye);
+      camera.lookAt(aim);
+      camera.rotateZ(lean * 0.006);
+      camera.updateMatrixWorld();
     }
     if (yaw || pitch) {
       camera.rotateOnWorldAxis(UP, yaw);
@@ -5516,6 +5560,23 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     }
     CW = 0;
   }
+  // the runner's own body is never drawn from there, but it still throws its shadow on the ground
+  const LANDS = 0.39; // how far through the running clip a foot touches the ground, the other half a stride later
+  const head = runner.getObjectByName("Bip01_Head"),
+    HEAD = 1.545; // its height on average while running
+  const bodily = [];
+  runner.traverse((o) => {
+    if (o.isMesh)
+      bodily.push([o.material, o.material.colorWrite, o.material.depthWrite]);
+  });
+  function setEyes(on) {
+    eyes = on;
+    grade.uniforms.uGlass.value = on ? 1 : 0;
+    bodily.forEach(([m, color, depth]) => {
+      m.colorWrite = !on && color;
+      m.depthWrite = !on && depth;
+    });
+  }
   setNight(opt.night);
   if (!opt.ratio) {
     await rehearse();
@@ -5534,6 +5595,13 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     // outside this file metres count from the MRT exit
     frame: (m, ...rest) => frame(m - LEAD, ...rest),
     setNight,
+    setEyes,
+    /** the runner's feet: steps a second, and seconds until the next one lands */
+    steps() {
+      const rate = (2 * aRun.timeScale) / clips.run.duration,
+        half = ((aRun.time / clips.run.duration - LANDS) * 2) % 1;
+      return { rate, next: rate ? (half < 0 ? -half : 1 - half) / rate : 0 };
+    },
     /** a lizard is crossing just ahead: Auto-run waits */
     blocked: () => mon.blocked,
     state,

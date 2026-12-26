@@ -10,6 +10,10 @@ export type RunScene = {
     look?: Look,
   ): void;
   setNight(night: boolean): void;
+  /** see the run through the runner's own eyes, glasses included, instead of from behind */
+  setEyes(on: boolean): void;
+  /** the runner's feet: steps a second, and seconds until the next one lands */
+  steps(): { rate: number; next: number };
   /** true while a lizard crosses the track just ahead, so Auto-run waits */
   blocked(): boolean;
   dispose(): void;

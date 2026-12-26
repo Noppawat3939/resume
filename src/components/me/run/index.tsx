@@ -21,6 +21,9 @@ export default function BangkokRun() {
   const [auto, setAuto] = useState(false);
   const [night, setNight] = useState<boolean | null>(null); // unknown until Bangkok's clock is read
   const [status, setStatus] = useState("");
+  const [ready, setReady] = useState(false);
+  const [eyes, setEyes] = useState(false); // through the runner's own eyes
+  const [breath, setBreath] = useState(true); // heard only while `eyes`
   const loading = status === "Loading the run";
   const [calm, setCalm] = useState(false);
   const [finish, setFinish] = useState<Finish | null>(null);
@@ -40,6 +43,9 @@ export default function BangkokRun() {
       onCalm: setCalm,
       onNight: setNight,
       onStatus: setStatus,
+      onReady: () => setReady(true),
+      onEyes: setEyes,
+      onBreath: setBreath,
       onFinish: setFinish,
     });
     run.current = c;
@@ -56,6 +62,9 @@ export default function BangkokRun() {
       music.current = null;
     };
   }, []);
+
+  // music steps back while the breathing is heard
+  useEffect(() => music.current?.hush(eyes && breath), [eyes, breath]);
 
   const toggleAuto = () => run.current?.toggleAuto();
   const toggleSound = () => music.current?.setOn(!sound);
@@ -86,7 +95,7 @@ export default function BangkokRun() {
           <canvas
             ref={ref("canvas")}
             role="img"
-            aria-label="A runner seen from behind in Bangkok, running through Lumphini Park, over the Green Bridge and into Benjakitti Forest Park, the city skyline ahead"
+            aria-label={`${eyes ? "Bangkok through a runner's glasses" : "A runner seen from behind in Bangkok"}, running through Lumphini Park, over the Green Bridge and into Benjakitti Forest Park, the city skyline ahead`}
             style={{ opacity: 0, WebkitTouchCallout: "none" }}
             className="absolute inset-0 h-full w-full select-none [touch-action:pan-y_pinch-zoom]"
           />
@@ -157,10 +166,34 @@ export default function BangkokRun() {
           </main>
 
           <header className="pointer-events-none absolute inset-x-0 top-3 flex items-center justify-between gap-3 px-[clamp(16px,3.1vw,40px)]">
-            <strong className="inline-flex min-h-11 items-center font-semibold [text-shadow:0_1px_8px_rgba(0,0,0,.7)]">
+            <strong className="block min-w-0 truncate leading-[44px] font-semibold [text-shadow:0_1px_8px_rgba(0,0,0,.7)]">
               Noppawat C.
             </strong>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
+              {eyes && (
+                <button
+                  type="button"
+                  aria-pressed={breath}
+                  aria-label="Breathing"
+                  title={breath ? "Mute the breathing" : "Hear the breathing"}
+                  onClick={() => run.current?.toggleBreath()}
+                  className={`${button.dark} pointer-events-auto w-11 !px-0`}
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  >
+                    <path d="M3 8h9a2.5 2.5 0 1 0-2.4-3.2M3 12h14.5a3 3 0 1 1-2.8 4M3 16h7a2.2 2.2 0 1 1-2.1 2.9" />
+                    {!breath && <path d="M4 3l16 18" />}
+                  </svg>
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={sound}
@@ -213,7 +246,7 @@ export default function BangkokRun() {
             </button>
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 flex h-[72px] items-center justify-between gap-7 px-[clamp(16px,3.1vw,40px)]">
+          <div className="absolute inset-x-0 bottom-0 flex h-[72px] items-center justify-between gap-2 md:gap-7 px-[clamp(16px,3.1vw,40px)]">
             <div className="whitespace-nowrap leading-[1.3] tabular-nums md:min-w-[190px]">
               <span ref={ref("km")}>0.00</span> km
               <span className="max-md:hidden">
@@ -225,17 +258,49 @@ export default function BangkokRun() {
               </span>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 whitespace-nowrap md:min-w-[190px]">
+            <div className="flex items-center justify-end gap-1.5 whitespace-nowrap md:min-w-[190px] md:gap-2.5">
               <p
                 aria-hidden="true"
                 className="text-sm max-md:absolute max-md:bottom-full max-md:right-4 max-md:[text-shadow:0_1px_8px_rgba(0,0,0,.8)]"
               >
                 {loading ? "" : status}
               </p>
+              {ready && (
+                <button
+                  type="button"
+                  aria-label={eyes ? "Exit view" : "My view"}
+                  title={
+                    eyes
+                      ? "Back to seeing the runner (Esc)"
+                      : "See the run through my eyes"
+                  }
+                  onClick={() => run.current?.toggleEyes()}
+                  className={`${eyes ? button.white : button.small} max-md:w-11 max-md:!px-0 md:min-w-[100px] md:!px-[18px]`}
+                >
+                  <span className="max-md:hidden">
+                    {eyes ? "Exit view" : "My view"}
+                  </span>
+                  <svg
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    className="md:hidden"
+                  >
+                    <circle cx="6.5" cy="13" r="4" />
+                    <circle cx="17.5" cy="13" r="4" />
+                    <path d="M10.5 12.4a2 2 0 0 1 3 0M2.5 12l1-4M21.5 12l-1-4" />
+                  </svg>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => run.current?.toggleNight()}
-                className={`${button.small} min-w-[84px] !px-[18px]`}
+                className={`${button.small} !px-2 max-md:text-[15px] max-[359px]:text-[13px] md:min-w-[84px] md:!px-[18px]`}
               >
                 {night ? "See day" : "See night"}
               </button>
@@ -243,7 +308,7 @@ export default function BangkokRun() {
                 type="button"
                 aria-pressed={calm ? undefined : auto}
                 onClick={toggleAuto}
-                className={`${button.small} min-w-[108px]`}
+                className={`${button.small} max-md:min-w-[72px] max-md:!px-2 max-md:text-[15px] max-[359px]:text-[13px] md:min-w-[108px]`}
               >
                 {calm ? "Next stop" : auto ? "Stop" : "Auto-run"}
               </button>

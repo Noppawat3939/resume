@@ -59,6 +59,11 @@ export class Music {
     this.onChange(on, this.track);
   }
 
+  /** Step back while something else is to be heard. (iPhones leave the volume to their own buttons.) */
+  hush(quiet: boolean) {
+    this.audio.volume = quiet ? 0.25 : 0.6;
+  }
+
   destroy() {
     this.abort.abort();
     this.audio.pause();

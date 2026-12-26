@@ -1,3 +1,4 @@
+import { Breath } from "~/components/me/run/breath";
 import type { Finish } from "./finish-card";
 import type { Look, RunScene } from "./scene/scene";
 import {
@@ -25,6 +26,11 @@ export type RunEvents = {
   onCalm(calm: boolean): void;
   onNight(night: boolean): void;
   onStatus(text: string): void;
+  /** the 3D scene is there, so its view can be changed */
+  onReady(): void;
+  onEyes(eyes: boolean): void;
+  /** whether the breathing is on; it is only heard through the runner's own eyes */
+  onBreath(on: boolean): void;
   /** the summary at the finish: shown, fading, or gone (null) */
   onFinish(finish: Finish | null): void;
 };
@@ -63,6 +69,12 @@ export class RunController {
 
   private auto = false;
   private night = false;
+  private eyes = false; // seen through the runner's own eyes
+  private breathing = true; // wanted, heard only while `eyes`
+  private breath = new Breath(() => {
+    this.breathing = false;
+    this.events.onBreath(false);
+  });
   private light: boolean | null = null; // what the clock last said
 
   private before = performance.now();
@@ -130,6 +142,7 @@ export class RunController {
     Object.values(this.timers).forEach(clearTimeout);
     this.scene?.dispose();
     this.scene = null;
+    this.breath.destroy();
   }
 
   // ---- controls
@@ -175,6 +188,23 @@ export class RunController {
 
   toggleNight() {
     this.setNight(!this.night);
+  }
+
+  /** From behind the runner, or through the runner's own eyes. A straight cut: nothing moves in between. */
+  toggleEyes() {
+    if (!this.scene) return;
+    this.eyes = !this.eyes;
+    this.scene.setEyes(this.eyes);
+    this.key = "";
+    this.breath.setOn(this.eyes && this.breathing);
+    this.events.onEyes(this.eyes);
+  }
+
+  /** Mute the breathing without leaving the runner's eyes. */
+  toggleBreath() {
+    this.breathing = !this.breathing;
+    this.events.onBreath(this.breathing);
+    this.breath.setOn(this.eyes && this.breathing);
   }
 
   // ---- light
@@ -249,6 +279,7 @@ export class RunController {
       canvas.style.opacity = "1";
       this.el.load.textContent = "";
       this.events.onStatus("");
+      this.events.onReady();
     } catch {
       if (signal.aborted) return;
       this.el.load.textContent = "";
@@ -383,6 +414,14 @@ export class RunController {
       },
       { signal },
     );
+    // Escape leaves the runner's eyes wherever the focus is: after a click it is on the button
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" && this.eyes) this.toggleEyes();
+      },
+      { signal },
+    );
   }
 
   /** The words step back while you look. */
@@ -490,6 +529,14 @@ export class RunController {
       (1 - Math.exp(-dt * 8));
     this.turn(now, dt, still);
     this.track(dt, now, was, still);
+    // a jump to a stop is not running, and with reduced motion the runner steps rather than runs
+    const runs = !still && this.jumpTo === null;
+    this.breath.update(
+      runs ? this.speed : 0,
+      grade(this.pos),
+      dt,
+      runs ? (this.scene?.steps() ?? null) : null,
+    );
 
     const key = [
       this.cover(now),
