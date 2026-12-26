@@ -55,6 +55,8 @@ Dates and positions of the companies come from the work experience above.
 14. **Tools** (second half of the CV list)
 15. **Let’s talk.** / Buttons: Copy my email, Full CV, and **Run a lap** (optional: down the steps and once round the fountain plaza, with no subtitles; "Let’s talk." comes back at the end)
 
+In My view, turning round (more than about 120°) makes the run go back that way: scrolling down always runs the way you face. "Face forward" turns round again. The slope label follows the way you run: Uphill, Downhill, Up the steps, Down the steps.
+
 ### Hero
 
 Headline: I design, build and ship **systems.** / **websites.** / **mobile apps.** (last word rotates in step with the showcase)

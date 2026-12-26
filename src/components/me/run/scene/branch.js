@@ -493,6 +493,7 @@ export function buildBranchRunners({
    * Move them on by dt. seen: everyone the run steers round last frame; self: the run's own runner. Returns their places on the track.
    * steer and glide are the crowd's, so on the track they pick their line the same way.
    */
+  /** `wide`: how far behind the run people are drawn while the view is turned, or false */
   out.update = (s, v, dt, still, wide, cam, seen, self, steer, glide) => {
     bits.length = 0;
     time += dt;
@@ -608,7 +609,7 @@ export function buildBranchRunners({
       if (
         (k.mode === "path" && k.role === "leave" && k.u >= k.path.len) ||
         qq > s + 110 ||
-        qq < s - 40 ||
+        qq < s - Math.max(wide, 40) ||
         (k.mode === "track" && k.q < s - 8.5 && !wide) ||
         Math.abs(s - JUNCTION) > 170
       ) {
@@ -616,7 +617,7 @@ export function buildBranchRunners({
         k.g.visible = false;
         continue;
       }
-      k.g.visible = k.mode === "path" || k.q > s - (wide ? 40 : 6.5);
+      k.g.visible = k.mode === "path" || k.q > s - (wide || 6.5);
       k.g.position.set(x, y, z);
       k.yaw =
         k.yaw === null || still

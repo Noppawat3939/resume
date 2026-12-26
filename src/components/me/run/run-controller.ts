@@ -43,6 +43,12 @@ export type RunEvents = {
 const HOLD = 1400 + 3000; // the line draws, then the card stays 3 s
 const FADE = 400;
 
+const END = Math.round(metresToPixels(WHOLE)); // px of scroll from start to end
+// My view turned further than this and let go: the run goes that way from then on, until it is turned back past the other
+const ABOUT = (120 * Math.PI) / 180;
+const AGAIN = (60 * Math.PI) / 180;
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
 // Least time between two pictures, in ms. The scene is tuned to be ready 60 times a second, so a 120 Hz or
 // 144 Hz screen gets every second one at an even pace; screens up to 100 Hz still get them all.
 const RUN_GAP = 9.5;
@@ -100,6 +106,11 @@ export class RunController {
   private home = false; // asked to face forward
   private back = false; // turning back because the run went on
   private away = false;
+  /**
+   * My view facing back along the route. The scroll is read from its other end then, so scrolling down (or a swipe,
+   * or a key) always runs the way the view faces, and it stays the browser's own scrolling.
+   */
+  private about = false;
 
   // the run so far, for the summary at the finish
   private ran = 0; // metres moved
@@ -151,20 +162,43 @@ export class RunController {
     this.breath.destroy();
   }
 
+  // ---- scroll
+
+  /** Where the run is along the route, in pixels of scroll from the start. */
+  private get top() {
+    const { scrollTop } = this.el.scroller;
+    return this.about ? END - scrollTop : scrollTop;
+  }
+
+  private set top(px: number) {
+    this.el.scroller.scrollTop = this.about ? END - px : px;
+  }
+
+  /** Run the other way from here on. The runner stays where they are. */
+  private setAbout(about: boolean) {
+    if (about === this.about) return;
+    const { top } = this;
+    this.about = about;
+    this.top = this.autoTop = top;
+    this.pace = 0;
+    this.jumpTo = null;
+  }
+
   // ---- controls
 
   /** Go to a stop. `stepped` is true when that is how the visitor runs (Next stop, with reduced motion); a jump is not a run. */
   goTo(stop: number, stepped = false) {
     this.setAuto(false);
+    if (!stepped && this.about) this.faceForward();
     // the contact shows at the end of the lap too
-    if (stop === STOPS_AT.length - 1 && this.lapped) return;
+    if (!stepped && stop === STOPS_AT.length - 1 && this.lapped) return;
     const top = metresToPixels(STOPS_AT[stop]);
     if (!stepped) {
       this.jumpTo = top;
       this.armed = false;
     }
     this.el.scroller.scrollTo({
-      top,
+      top: this.about ? END - top : top,
       behavior: this.motion.matches ? "auto" : "smooth",
     });
   }
@@ -180,6 +214,7 @@ export class RunController {
     if (this.auto) return;
     const el = this.el.scroller;
     this.closeFinish();
+    if (this.about) this.faceForward();
     if (this.motion.matches) {
       el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
       return;
@@ -196,21 +231,39 @@ export class RunController {
 
   toggleAuto() {
     const el = this.el.scroller;
-    const done = el.scrollTop >= el.scrollHeight - el.clientHeight - 4;
-    if (!this.auto && !done && el.scrollTop >= metresToPixels(ROUTE) - 4)
+    // back at the start there is only one way to go
+    if (!this.auto && this.about && this.top <= 4) this.faceForward();
+    const { about } = this;
+    const done =
+      !about && el.scrollTop >= el.scrollHeight - el.clientHeight - 4;
+    if (
+      !this.auto &&
+      !about &&
+      !done &&
+      el.scrollTop >= metresToPixels(ROUTE) - 4
+    )
       return this.runLap();
     // with reduced motion there is no running by itself: step to the next stop
     if (!this.auto && this.motion.matches) {
-      const at = pixelsToMetres(el.scrollTop);
+      const at = pixelsToMetres(this.top);
+      if (about)
+        return this.goTo(
+          Math.max(
+            0,
+            STOPS_AT.findLastIndex((stop) => stop < at - 1),
+          ),
+          true,
+        );
       const next = STOPS_AT.findIndex((stop) => stop > at + 1);
       return this.goTo(next < 0 ? STOPS_AT.length - 1 : next, true);
     }
     if (!this.auto && done) el.scrollTop = 0;
-    this.autoTop = el.scrollTop;
+    this.autoTop = this.top;
     this.setAuto(!this.auto);
   }
 
   faceForward() {
+    this.setAbout(false);
     this.home = true;
     this.el.scroller.focus({ preventScroll: true });
   }
@@ -223,6 +276,11 @@ export class RunController {
   toggleEyes() {
     if (!this.scene) return;
     this.eyes = !this.eyes;
+    if (this.about) {
+      this.setAbout(false);
+      this.look = { yaw: 0, pitch: 0 };
+      this.want = { yaw: 0, pitch: 0 };
+    }
     this.scene.setEyes(this.eyes);
     this.key = "";
     this.breath.setOn(this.eyes && this.breathing);
@@ -474,23 +532,28 @@ export class RunController {
   private turn(now: number, dt: number, still: boolean) {
     const { look, want } = this;
     const moving = Math.abs(this.speed) > 0.6;
+    if (this.eyes && !this.hand && !this.home) {
+      const off = Math.abs(wrap(want.yaw));
+      if (this.about ? off < AGAIN : off > ABOUT) this.setAbout(!this.about);
+    }
+    const ahead = this.about ? Math.PI : 0;
     if (
       !this.hand &&
       moving &&
       now - this.freed > 1100 &&
-      (want.yaw || want.pitch)
+      (want.yaw !== ahead || want.pitch)
     )
       this.back = true;
     if (!this.hand && (this.home || this.back)) {
       const k = still ? 0 : Math.exp(-dt * (this.home ? 5 : 2.2));
-      const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
       const lag = wrap(look.yaw - want.yaw);
-      want.yaw = wrap(want.yaw);
-      look.yaw = want.yaw + lag;
-      want.yaw *= k;
+      const off = wrap(want.yaw - ahead);
+      look.yaw = ahead + off + lag;
+      want.yaw = ahead + off * k;
       want.pitch *= k;
-      if (Math.abs(want.yaw) + Math.abs(want.pitch) < 0.002) {
-        want.yaw = want.pitch = 0;
+      if (Math.abs(off * k) + Math.abs(want.pitch) < 0.002) {
+        want.yaw = ahead;
+        want.pitch = 0;
         this.home = this.back = false;
       }
     }
@@ -499,7 +562,9 @@ export class RunController {
     look.pitch += (want.pitch - look.pitch) * e;
     const turned =
       Math.abs(Math.sin(want.yaw / 2)) * 2 + Math.abs(want.pitch) > 0.2;
-    const away = !this.hand && !this.home && !this.back && turned;
+    // while the run goes back, the button to turn round stays
+    const away =
+      !this.hand && !this.home && (this.about || (!this.back && turned));
     if (away !== this.away) {
       this.away = away;
       this.el.ahead.style.visibility = away ? "visible" : "hidden";
@@ -515,14 +580,14 @@ export class RunController {
       this.auto ||
       !!this.hand ||
       !!this.finish?.closing ||
-      this.el.scroller.scrollTop !== this.at ||
+      this.top !== this.at ||
       Math.abs(this.speed) > 0.05 ||
       Math.abs(want.yaw - look.yaw) + Math.abs(want.pitch - look.pitch) > 0.001
     );
   }
 
   private tick(now: number) {
-    const { scroller, canvas } = this.el;
+    const { canvas } = this.el;
     const W = canvas.clientWidth;
     if (!W) return;
     const still = this.motion.matches;
@@ -533,7 +598,7 @@ export class RunController {
 
     // The runner chases the scroll like someone with weight, never past the mark.
     // A climb already takes more scroll per metre (see route.ts), so the answer is equally quick everywhere
-    const goal = scroller.scrollTop;
+    const goal = this.top;
     const was = this.pos;
     if (still) {
       this.at = goal;
@@ -552,7 +617,7 @@ export class RunController {
     }
     this.pos = pixelsToMetres(this.at);
     if (still && this.pos !== was && !this.hand)
-      this.want.yaw = this.want.pitch = 0;
+      this.want = { yaw: this.about ? Math.PI : 0, pitch: 0 };
     this.speed +=
       ((this.pos - was) / Math.max(dt, 0.001) - this.speed) *
       (1 - Math.exp(-dt * 8));
@@ -575,6 +640,7 @@ export class RunController {
       !!this.scene,
       this.look.yaw,
       this.look.pitch,
+      this.about,
     ].join();
     if (still && key === this.key) return;
     this.key = key;
@@ -585,7 +651,7 @@ export class RunController {
 
   /** Distance and moving time of this run, and the summary when it reaches the finish. */
   private track(dt: number, now: number, was: number, still: boolean) {
-    const top = this.el.scroller.scrollTop;
+    const { top } = this;
     if (this.jumpTo !== null && Math.abs(top - this.jumpTo) < 2)
       this.jumpTo = null;
     if (this.pos < 1) this.ran = this.moving = 0; // back at the start: a new run
@@ -631,17 +697,25 @@ export class RunController {
 
   private runAlone(dt: number) {
     const el = this.el.scroller;
-    const at = pixelsToMetres(el.scrollTop);
+    const at = pixelsToMetres(this.top);
     const nearStop = Math.abs(offStop(nearestStop(at), at)) < 0.26; // as long as the words show in full
-    if (Math.abs(this.autoTop - el.scrollTop) > 3) this.autoTop = el.scrollTop;
+    if (Math.abs(this.autoTop - this.top) > 3) this.autoTop = this.top;
     // m/s on the flat, slower beside a panel so there is time to read; it stops for a lizard crossing the track
-    const wait = this.scene?.blocked() ?? false;
+    const wait = (!this.about && this.scene?.blocked()) ?? false;
     const want = wait ? 0 : at > ROUTE ? 4.6 : nearStop ? 3.6 : 6;
     this.pace += (want - this.pace) * (1 - Math.exp(-dt * (wait ? 5 : 1.6)));
+    const end = metresToPixels(ROUTE);
+    if (this.about) {
+      this.autoTop -= dt * this.pace * SCROLL;
+      // straight over the pause at the finish, which moves nothing
+      if (this.autoTop > end && this.autoTop < end + PAUSE) this.autoTop = end;
+      this.top = this.autoTop;
+      if (this.autoTop <= 0) this.setAuto(false);
+      return;
+    }
     this.autoTop += dt * this.pace * SCROLL;
     el.scrollTop = this.autoTop;
     // the run ends at the finish; the lap is only for those who ask for it
-    const end = metresToPixels(ROUTE);
     if (el.scrollTop >= el.scrollHeight - el.clientHeight - 2)
       this.setAuto(false);
     else if (this.autoTop >= end && this.autoTop < end + PAUSE - 1) {
@@ -672,12 +746,13 @@ export class RunController {
   private showProgress(s: number) {
     const { km, grade: slope } = this.el;
     km.textContent = (clamp(s, 0, WHOLE) / 1000).toFixed(2);
-    const g = onSteps(s) ? -100 : Math.round(grade(s) * 100);
+    const way = this.about ? -1 : 1; // running back, a way down is a climb
+    const g = way * (onSteps(s) ? -100 : Math.round(grade(s) * 100));
     if (g !== this.shownSlope) {
       this.shownSlope = g;
       slope.textContent =
-        g === -100
-          ? "Down the steps"
+        Math.abs(g) === 100
+          ? `${g > 0 ? "Up" : "Down"} the steps`
           : Math.abs(g) < 2
             ? "Flat"
             : `${g > 0 ? "Uphill" : "Downhill"} ${Math.abs(g)}%`;

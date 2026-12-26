@@ -4994,6 +4994,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     frames = 0,
     flag = null,
     eyes = false, // seen through the runner's own eyes
+    turned = false, // in My view and facing back along the way
     behind = false, // the chip cannot keep up: shadows are redrawn half as often too
     blend = 0,
     time = 0;
@@ -5042,7 +5043,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   // some walkers the other way round, and Messi passes wide on the right. They change sides where nothing is planted.
   // from halfway down the ramp, so there is time to move over before the planter starts
   const onTrack = (q) => q > T0 - 20 && q < T1;
-  const ownLane = (s) => (onTrack(s) ? 1 : s > TIP ? 0 : -0.75);
+  // Running back, the run joins those who go that way.
+  const ownLane = (s, v) =>
+    onTrack(s) ? (turned && v <= 0 ? -1.25 : 1) : s > TIP ? 0 : -0.75;
   const laneOf = (k, q) =>
     !onTrack(q)
       ? k.lane
@@ -5159,6 +5162,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   };
   function people(r, v, dt, still, wide) {
     const s = Math.min(r, STOP),
+      // people are drawn further the way the run looks than behind it
+      ahead = turned ? BACK : AHEAD,
+      behind = turned ? AHEAD : BACK,
       jump = still || Math.abs(r - self.s) > 2;
     // before near is emptied: seen may be the same list
     const turning = branch.update(
@@ -5166,7 +5172,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       v,
       dt,
       still,
-      wide,
+      wide && behind,
       camera,
       seen,
       self,
@@ -5185,20 +5191,20 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       self,
       camera.aspect < 0.9,
     );
-    arrivals.update(s, dt, still, jump, wide, AHEAD, BACK, lapping(r, v));
+    arrivals.update(s, dt, still, jump, wide, ahead, behind, lapping(r, v));
     crowd.forEach((k) => {
       if (k.trip) return;
       if (k.x) {
         if (!messi(k, s, v, dt, still)) return;
-        if (!k.warm && arrivals.take(k, s, BACK)) return;
+        if (!k.warm && arrivals.take(k, s, behind)) return;
       } else {
         if (!still) {
           const go = mon.pace(k, dt); // may step them back, so it goes first
           k.q += k.v * k.dir * dt * go * arrivals.ease(k, dt, still);
         }
-        if (arrivals.take(k, s, BACK)) return;
+        if (arrivals.take(k, s, behind)) return;
         const span = AHEAD + BACK;
-        const at = s - BACK + ((((k.q - s + BACK) % span) + span) % span);
+        const at = s - behind + ((((k.q - s + behind) % span) + span) % span);
         if (Math.abs(at - k.q) > 1) {
           arrivals.restore(k);
           k.lat = laneOf(k, at);
@@ -5217,7 +5223,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       k.s = k.q;
       k.vs = k.v * k.dir * (k.go ?? 1);
       k.on = k.q > START + 10 && k.q < TIP + 0.1;
-      k.g.visible = k.on && k.q > s - (wide ? BACK : 6.5) && k.q < s + AHEAD;
+      k.g.visible = k.on && k.q > s - (wide ? behind : 6.5) && k.q < s + ahead;
       if (k.on && Math.abs(k.q - s) < 72)
         near.push({ s: k.q, lat: k.lat, v: k.vs, k });
     });
@@ -5240,21 +5246,18 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           r,
           v,
           self.lat,
-          ownLane(r),
+          ownLane(r, v),
           1.12,
           seen,
-          self.hop ? ownLane(r) : self.lat,
+          self.hop ? ownLane(r, v) : self.lat,
         ),
         pace,
         dt,
         self.hop,
       );
     else self.slip *= Math.exp(-dt * 9);
-    const all = [
-      ...seen,
-      { s: r, lat: self.lat, v, gap: 1.08 },
-      { ...lens, v, gap: 0.95 },
-    ];
+    const all = [...seen, { s: r, lat: self.lat, v, gap: 1.08 }];
+    if (!eyes) all.push({ ...lens, v, gap: 0.95 });
     near.forEach((o) => {
       const k = o.k;
       if (!k.v || k.go < 0.3) return; // someone waiting for a lizard stays where they stand
@@ -5350,6 +5353,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       steps = l > STEPS[0] - 0.4 && l < STEPS[1] + 0.4,
       hill = wayUp(s + 0.8) - wayUp(s - 0.8),
       slope = hill / 1.6;
+    // changes over with the view side on, when neither way is in the picture
+    turned = eyes && Math.cos(yaw) < (turned ? 0.1 : -0.1);
     size();
     time += dt;
     shared.uTime.value = still ? 1 : time;
@@ -5374,7 +5379,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     runner.position.copy(wayAt(s, lat, wayUp(s))); // scrolling back turns the runner round instead of running in reverse
     self.rest = spd > 0.35 ? 0 : self.rest + dt;
     if (v < -0.35 && !still) self.turn = 0;
-    else if (v > 0.35 || self.rest > 0.7 || still) self.turn = Math.PI;
+    else if (v > 0.35 || self.rest > 0.7 || still)
+      self.turn = turned ? 0 : Math.PI;
     const drift = Math.atan(self.slip / Math.max(spd, 1)) * 0.85,
       face = wayTurn(s) + self.turn - (self.turn ? drift : -drift);
     self.yaw = still ? face : swing(self.yaw, face, 1 - Math.exp(-dt * 7));
@@ -5453,6 +5459,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         lap,
       );
     }
+    let veer = 0, // what looking back adds to the turn of the view
+      nod = 0;
     camera.position.copy(eye);
     camera.up.set(0, 1, 0);
     camera.lookAt(aim);
@@ -5485,7 +5493,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
             Math.min(1, 1.3 / Math.max(aRun.timeScale, 0.1));
       eye.copy(
         wayAt(
-          s + 0.12,
+          s + 0.12 * Math.cos(yaw),
           lat + lean * 0.018,
           wayUp(s) + 1.66 + clamp(rise, -0.08, 0.14),
         ),
@@ -5499,10 +5507,23 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       camera.lookAt(aim);
       camera.rotateZ(lean * 0.006);
       camera.updateMatrixWorld();
+      if (yaw) {
+        // facing back means along the way back, bends and slopes included: the further round, the more of that
+        const f = 13 - 5 * ring,
+          part = (1 - Math.cos(yaw)) / 2,
+          bearing = () => Math.atan2(eye.x - aim.x, eye.z - aim.z),
+          rise = () =>
+            Math.atan2(aim.y - eye.y, Math.hypot(aim.x - eye.x, aim.z - eye.z)),
+          h = bearing(),
+          up = rise();
+        aim.copy(wayAt(s - f, lat * 0.6 - ring, wayUp(s - f) + 1.12));
+        veer = swing(0, bearing() + Math.PI - h, part);
+        nod = (rise() - up) * part;
+      }
     }
     if (yaw || pitch) {
-      camera.rotateOnWorldAxis(UP, yaw);
-      camera.rotateX(pitch);
+      camera.rotateOnWorldAxis(UP, yaw + veer);
+      camera.rotateX(pitch + nod);
       camera.updateMatrixWorld();
     }
     sky.position.copy(camera.position);
@@ -5515,14 +5536,16 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     if (fresh) {
       // where the way bends, straight ahead of the runner rather than further along it
       const bends = s < 0 || l > 0,
-        f = bends ? wayAt(s, 0, wayUp(s) - 1) : P(s + 34, 0, dy(s) - 1);
+        fore = turned ? -34 : 34,
+        round = turned ? yaw - Math.PI : yaw,
+        f = bends ? wayAt(s, 0, wayUp(s) - 1) : P(s + fore, 0, dy(s) - 1);
       if (bends) {
-        f.x -= Math.sin(wayTurn(s)) * 34;
-        f.z -= Math.cos(wayTurn(s)) * 34;
+        f.x -= Math.sin(wayTurn(s)) * fore;
+        f.z -= Math.cos(wayTurn(s)) * fore;
       }
-      if (yaw) {
-        const e = wayAt(c, 0, wayUp(s) - 1);
-        f.sub(e).applyAxisAngle(UP, yaw).add(e);
+      if (round) {
+        const e = wayAt(eyes ? s : c, 0, wayUp(s) - 1);
+        f.sub(e).applyAxisAngle(UP, round).add(e);
       }
       // in half-metre steps on every axis, so shadow edges hold still on a slope too
       f.x = Math.round(f.x * 2) / 2;
@@ -5543,7 +5566,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     const full = ({ x, z }) =>
       x
         ? Math.hypot(gap(gx, x), gap(gs, z)) < 52
-        : z[0] < gs + lodAt && z[1] > gs - 40;
+        : z[0] < gs + (turned ? 40 : lodAt) &&
+          z[1] > gs - (turned ? lodAt : 40);
     lods.forEach((o) => {
       o.visible = full(o.userData);
       o.userData.off = !o.visible;
