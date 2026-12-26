@@ -1122,6 +1122,12 @@ export function buildLake({
 
   // where people sit on the lawn, all turned to the water
   const seats = [];
+  // and a few spots near the way in, kept for people of the crowd who get up again
+  const sits = [
+    [-10.6, 7.9],
+    [-13.4, 5.8],
+    [-12.4, 9.6],
+  ];
   for (let i = 0; i < 400 && seats.length < 26; i++) {
     const a = -(9 + 40 * R() ** 1.3),
       deep = lawnAt(a);
@@ -1129,6 +1135,8 @@ export function buildLake({
     const o = HALF + 1.6 + R() * (deep - 2.4),
       group = R() < 0.35 ? 1 : R() < 0.7 ? 2 : 3;
     if (seats.some((q) => Math.hypot(q.a - a, q.o - o) < 2.9)) continue;
+    // a group spreads towards the way in, so more room is left on that side
+    if (a > -17.5 && o < 9.8) continue;
     for (let k = 0; k < group; k++) {
       const w = a + k * rr(0.75, 0.95),
         d = o + rr(-0.25, 0.25),
@@ -1138,15 +1146,23 @@ export function buildLake({
     }
   }
   reseed(before);
-  const v = new T.Vector3();
   return {
     seats,
-    /** a place on the loop path, with the way someone running towards +a faces */
-    at(a, o) {
+    loop,
+    /** [u, t, the way they face: the water], for arrivals.js */
+    sits: sits.map(([a, o], i) => {
       const [u, t, h] = loop(a, o);
-      v.set(u, DECK + 0.01, -t).applyMatrix4(Q);
-      return [v.x, v.y, v.z, Math.PI / 2 + h + hd(TIP)];
+      return [u, t, h + Math.PI / 2 + [0.2, -0.15, 0.3][i]];
+    }),
+    /** how high someone stands there: on the skywalk, on the steps, on the terrace, the path or the lawn */
+    height(u, t) {
+      const down = (t - 0.2) / RUN;
+      if (down <= 0) return top;
+      if (down < N + 1) return top - ((TOP - DECK) / (N + 1)) * down;
+      return DECK + 0.01;
     },
+    /** from the lake's own metres to the world */
+    place: ([u, t], y, out) => out.set(u, y, -t).applyMatrix4(Q),
   };
 
   // where the flowers thin out

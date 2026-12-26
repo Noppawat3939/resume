@@ -13,6 +13,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
+import { buildArrivals } from "./arrivals.js";
 import { TIP, buildLake } from "./lake.js";
 import { buildResting } from "./resting.js";
 import { buildDogs } from "./dogs.js";
@@ -437,12 +438,15 @@ export async function createGreenMile(canvas, A, opt = {}) {
             lods.push(im);
           }
         }
+        im.userData.fixed = true;
         scene.add(im);
       });
     });
 
+  const fixed = [];
   const plain = (g, m, o = {}) => {
     const x = new T.Mesh(g, m);
+    fixed.push(x);
     x.receiveShadow = o.recv !== false;
     x.castShadow = !!o.cast;
     x.userData.noMirror = !!o.noMirror;
@@ -4415,6 +4419,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       m,
       a,
       kind,
+      look: order[i],
       q: ((i + 0.5) / PEOPLE) * (AHEAD + BACK) - BACK + rr(-2, 2),
       lat: lane,
       lane,
@@ -4556,6 +4561,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     });
   }
   const star = crowd.find((k) => k.x);
+  const arrivals = buildArrivals({ crowd, clips, LOOKS, lakeside, camera });
   // the water monitors: built last, so the kits of everyone above keep their colours
   const mon = buildMonitors({
     scene,
@@ -4779,6 +4785,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       );
       g.position.set(0, -1, -330);
       scene.add(g);
+      scene.updateMatrixWorld();
       cc.update(renderer, scene);
       scene.remove(g);
       back();
@@ -4799,6 +4806,135 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       samples: 0,
     });
   mirror.tex.value = rt.texture;
+  // Parts that are never left out for their distance and share a material become one object: far fewer things to draw for the processor
+  {
+    const sets = new Map();
+    fixed.forEach((o) => {
+      const { geometry: g, material: m, userData: d } = o,
+        size = (g.index || g.attributes.position).count;
+      if ((d.far && d.far < 720) || m.transparent || d.alone || size > 12000)
+        return;
+      const key = [
+        m.uuid,
+        o.castShadow,
+        o.receiveShadow,
+        d.noMirror,
+        Object.keys(g.attributes).sort(),
+      ].join();
+      if (!sets.has(key)) sets.set(key, []);
+      sets.get(key).push(o);
+    });
+    sets.forEach((list) => {
+      if (list.length < 2) return;
+      const g = join(
+          list.map((o) => {
+            o.updateMatrix();
+            return o.geometry.clone().applyMatrix4(o.matrix);
+          }),
+        ),
+        [one] = list,
+        all = new T.Mesh(g, one.material);
+      g.computeBoundingSphere();
+      all.castShadow = one.castShadow;
+      all.receiveShadow = one.receiveShadow;
+      all.userData.noMirror = one.userData.noMirror;
+      all.userData.fixed = true;
+      scene.add(all);
+      list.forEach((o) => {
+        o.removeFromParent();
+        o.geometry.dispose();
+      });
+    });
+  }
+  // The same for the trees that are only cards: one object per kind. The blocks that show stand first in it, those that are full trees
+  // just now last, so the count alone leaves them out; the mirror takes them all.
+  const cards = [];
+  {
+    const kinds = {};
+    for (let i = lods.length - 1; i >= 0; i--)
+      if (lods[i].userData.lod === "I") {
+        const [o] = lods.splice(i, 1);
+        (kinds[o.name] ||= []).push(o);
+      }
+    for (const name in kinds) {
+      const blocks = kinds[name],
+        [one] = blocks,
+        total = blocks.reduce((n, o) => n + o.count, 0),
+        all = new T.InstancedMesh(one.geometry, one.material, total);
+      all.instanceColor = new T.InstancedBufferAttribute(
+        new Float32Array(total * 3).fill(1),
+        3,
+      );
+      all.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      all.instanceColor.setUsage(T.DynamicDrawUsage);
+      all.name = name;
+      all.receiveShadow = one.receiveShadow;
+      all.frustumCulled = false;
+      all.userData.lod = "I";
+      all.userData.fixed = true;
+      scene.add(all);
+      cards.push({
+        all,
+        total,
+        shown: 0,
+        blocks: blocks.map((o) => {
+          o.removeFromParent();
+          return {
+            userData: o.userData,
+            n: o.count,
+            m: o.instanceMatrix.array,
+            c: o.instanceColor?.array,
+            on: null,
+          };
+        }),
+      });
+    }
+  }
+  // One material on both single and instanced objects needs a shader for each, and three.js looks it up again at every change from one to
+  // the other: over a hundred times a frame in Lumphini. So each kind of object gets a copy of its own; the shaders stay shared.
+  {
+    const kinds = new Map();
+    scene.traverse((o) => {
+      const m = o.material;
+      if (!m?.isMeshStandardMaterial || o.isSkinnedMesh) return;
+      const kind = (o.isInstancedMesh ? 1 : 0) + (o.instanceColor ? 2 : 0);
+      if (!kinds.has(m)) kinds.set(m, { [kind]: m });
+      const mine = kinds.get(m);
+      if (!mine[kind]) {
+        const c = (mine[kind] = m.clone());
+        c.onBeforeCompile = m.onBeforeCompile;
+        c.customProgramCacheKey = m.customProgramCacheKey;
+      }
+      o.material = mine[kind];
+    });
+  }
+  // Where everything stands is worked out here once a frame, only for what can move and shows. Left to three.js it was done anew for every
+  // picture, the mirror included, for all that never moves and for every bone of everyone out of sight.
+  fixed.forEach((o) => (o.userData.fixed = true));
+  scene.updateMatrixWorld(true);
+  scene.matrixWorldAutoUpdate = false;
+  const place = () => {
+    for (const o of scene.children)
+      if (o.visible && !o.userData.fixed) o.updateMatrixWorld();
+  };
+  /** Put the blocks that show first. */
+  const deal = (card) => {
+    const { all, blocks } = card,
+      m = all.instanceMatrix,
+      c = all.instanceColor;
+    let k = 0;
+    for (const on of [true, false]) {
+      for (const b of blocks) {
+        if (b.on !== on) continue;
+        m.array.set(b.m, k * 16);
+        if (b.c) c.array.set(b.c, k * 3);
+        else c.array.fill(1, k * 3, (k + b.n) * 3);
+        k += b.n;
+      }
+      if (on) card.shown = all.count = k;
+    }
+    m.needsUpdate = c.needsUpdate = true;
+  };
   const skip = [],
     small = [];
   scene.traverse((o) => {
@@ -4833,8 +4969,9 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     // ripples hide the detail, so the mirror only needs the cards of the trees
     lods.forEach((o) => {
       o.userData.v = o.visible;
-      o.visible = o.userData.lod === "I";
+      o.visible = false;
     });
+    cards.forEach((o) => (o.all.count = o.total));
     // and small things drop out of it at half the distance
     const faint = small.filter((o) => o.visible && o.userData.gone > 0.5);
     faint.forEach((o) => (o.visible = false));
@@ -4845,6 +4982,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     faint.forEach((o) => (o.visible = true));
     skip.forEach((o) => (o.visible = o.userData.v));
     lods.forEach((o) => (o.visible = o.userData.v));
+    cards.forEach((o) => (o.all.count = o.shown));
   };
 
   let ratio = opt.ratio || Math.min(window.devicePixelRatio || 1, 1.5),
@@ -4982,52 +5120,10 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     k.v = Math.max(4.6, pace + 2.2);
     k.a.timeScale = Math.min(k.v / 2.75, 2.2);
     if (!still) k.q += k.v * dt;
-    if (!k.warm && (k.q > s + AHEAD || k.q < s - BACK - 5 || k.q > END - 14)) {
+    if (!k.warm && (k.q > s + AHEAD || k.q < s - BACK - 5)) {
       k.live = false;
       k.wait = 40 + Math.random() * 50;
       return away();
-    }
-    return true;
-  }
-  // Near the lake some of the crowd leave the skywalk, where they would be out of sight, and go round the loop path instead
-  const LOOP_FROM = 420,
-    REACH = 74,
-    hosts = crowd.filter((k) => k.v).slice(0, 7);
-  hosts.forEach((k, i) => {
-    k.tour = {
-      a: null,
-      home: -58 + i * 19,
-      dir: i % 2 ? -1 : 1,
-      // runners keep left, walkers at the edge
-      o: k.kind === "walk" ? 2.65 : 0.75 + (i >> 1) * 0.5,
-    };
-  });
-  function tour(k, s, dt, still, jump) {
-    const t = k.tour;
-    if (s < LOOP_FROM - 8) {
-      if (t.a !== null) k.yaw = null;
-      t.a = null;
-      return false;
-    }
-    if (t.a === null) {
-      if (!jump && (k.g.visible || s < LOOP_FROM)) return false;
-      t.a = t.home;
-    }
-    if (!still) t.a += k.v * t.dir * dt;
-    if (Math.abs(t.a) > REACH) t.a = -REACH * Math.sign(t.a);
-    const [x, y, z, yaw] = lakeside.at(t.a, t.o * t.dir);
-    k.g.position.set(x, y, z);
-    k.g.rotation.set(0, t.dir > 0 ? yaw : yaw + Math.PI, 0);
-    k.on = false; // nobody on the skywalk has to make room for them
-    k.g.visible = true;
-    if (k.far) {
-      k.far = false;
-      k.casts?.forEach((o) => (o.castShadow = true));
-    }
-    if (!still) k.m.update(dt);
-    else if (!k.once) {
-      k.once = 1;
-      k.m.update(0.3);
     }
     return true;
   }
@@ -5058,25 +5154,28 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       self,
       camera.aspect < 0.9,
     );
+    arrivals.update(s, dt, still, jump, wide, AHEAD, BACK);
     crowd.forEach((k) => {
+      if (k.trip) return;
       if (k.x) {
         if (!messi(k, s, v, dt, still)) return;
+        if (!k.warm && arrivals.take(k, s, BACK)) return;
       } else {
-        if (k.tour && tour(k, s, dt, still, jump)) return;
         if (!still) {
           const go = mon.pace(k, dt); // may step them back, so it goes first
-          k.q += k.v * k.dir * dt * go;
+          k.q += k.v * k.dir * dt * go * arrivals.ease(k, dt, still);
         }
+        if (arrivals.take(k, s, BACK)) return;
         const span = AHEAD + BACK;
         const at = s - BACK + ((((k.q - s + BACK) % span) + span) % span);
         if (Math.abs(at - k.q) > 1) {
+          arrivals.restore(k);
           k.lat = laneOf(k, at);
           k.yaw = null;
         }
         k.q = at;
       }
-      if (k.v && k.dir > 0 && k.q > END - 11) k.dir = -1;
-      else if (k.v && k.dir < 0 && k.q < START + 12) k.dir = 1;
+      if (k.v && k.dir < 0 && k.q < START + 12) k.dir = 1;
       if (k.dir * k.lane < 0 && k.v) k.lane = k.dir > 0 ? 1.3 : -1.8;
       if (!k.v) {
         const t = k.q > T0 - 8 && k.q < T1 + 6;
@@ -5086,13 +5185,17 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       }
       k.s = k.q;
       k.vs = k.v * k.dir * (k.go ?? 1);
-      k.on = k.q > START + 10 && k.q < TIP - 1;
+      k.on = k.q > START + 10 && k.q < TIP + 0.1;
       k.g.visible = k.on && k.q > s - (wide ? BACK : 6.5) && k.q < s + AHEAD;
       if (k.on && Math.abs(k.q - s) < 72)
         near.push({ s: k.q, lat: k.lat, v: k.vs, k });
     });
     near.forEach((o) => (o.k.box = o));
-    seen = bits.length || turning.length ? near.concat(bits, turning) : near;
+    const { boxes } = arrivals;
+    seen =
+      bits.length || turning.length || boxes.length
+        ? near.concat(bits, turning, boxes)
+        : near;
     // after a jump (the view changes all at once) the run lands on its own side of the planter straight away
     self.hop = still || Math.abs(s - self.s) > 2;
     self.s = s;
@@ -5370,15 +5473,24 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     const [gx, gz] = at(s),
       gs = -gz,
       gap = (v, [a, b]) => Math.max(a - v, v - b, 0);
+    const full = ({ x, z }) =>
+      x
+        ? Math.hypot(gap(gx, x), gap(gs, z)) < 52
+        : z[0] < gs + lodAt && z[1] > gs - 40;
     lods.forEach((o) => {
-      const { x, z, key, lod } = o.userData;
-      const near = x
-          ? Math.hypot(gap(gx, x), gap(gs, z)) < 52
-          : z[0] < gs + lodAt && z[1] > gs - 40,
-        mid = key.endsWith(",0");
-      const on = lod === "I" ? !(near && mid) : near;
-      o.visible = on;
-      o.userData.off = !on;
+      o.visible = full(o.userData);
+      o.userData.off = !o.visible;
+    });
+    cards.forEach((card) => {
+      let moved = false;
+      card.blocks.forEach((b) => {
+        const on = !(b.userData.key.endsWith(",0") && full(b.userData));
+        if (on !== b.on) {
+          b.on = on;
+          moved = true;
+        }
+      });
+      if (moved) deal(card);
     });
     small.forEach((o) => {
       const { center, radius } = o.boundingSphere || o.geometry.boundingSphere;
@@ -5387,6 +5499,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         o.userData.far;
       o.visible = o.userData.gone < 1;
     });
+    place();
     renderer.info.reset();
     renderer.shadowMap.needsUpdate = fresh;
     // the mirror and the shadows take turns, so no frame has to pay for both
@@ -5492,6 +5605,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         }
     all.position.copy(sun.target.position);
     scene.add(all);
+    all.updateMatrixWorld(true);
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     scene.remove(all);
@@ -5529,6 +5643,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     shadowShaders();
     ratio = full;
     CW = 0;
+    arrivals.reset();
     crowd.forEach((k, i) => Object.assign(k, keep[i], { yaw: null }));
     star.warm = false;
     star.live = false;
