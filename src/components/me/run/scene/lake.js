@@ -1,17 +1,19 @@
 // The end of the run: the lake of Benjakitti Park beside the Queen Sirikit convention centre, set out from photographs of the real place.
-// A ramp leaves the skywalk for a round white-ribbed plaza on the water, with bougainvillea along its edge and the towers of Ratchada
-// Road on the far shore. Along the ramp, t is metres from where the skywalk ends and u is metres to the right.
+// Steps lead from the skywalk down to a terrace. The loop path runs along the water past it, with bougainvillea in stone planters on one
+// side and a lawn that bulges into the lake on the other. A white bridge goes out to a round plaza with a stage and a fountain, and the
+// towers of Ratchada Road stand on the far shore. t is metres from where the skywalk ends and u is metres to the right.
 import * as T from "three";
-import { at as along, dy, hd, px, ss } from "./path.js";
+import { dy, hd, px, ss } from "./path.js";
 
-export const TIP = 499; // the skywalk ends here, a few steps past the last stop
-export const WHITE = 17; // its rail turns white this many metres before that
-const RAMP = 30, // length of the slope down
-  DECK = 1.05, // height of the plaza above the water
+export const TIP = 496.5; // the skywalk ends here, a few steps past the last stop
+const DECK = 1.05, // height of the land and of the plaza above the water
   RADIUS = 28,
-  CENTRE = 62, // metres from the end of the skywalk to the middle of the plaza
-  WAY = 3.5, // half the width of the way in
-  LAMPS = 8;
+  CENTRE = 64, // metres from the end of the skywalk to the middle of the plaza
+  WAY = 3.5, // half the width of the white bridge
+  LAMPS = 6,
+  LOOP = 15.5, // metres from the end of the skywalk to the middle of the loop path
+  HALF = 3.2, // half its width
+  STAIR = 4.5; // half the width of the steps
 
 export function buildLake({
   tex,
@@ -28,9 +30,8 @@ export function buildLake({
   join,
   bar,
   tuftGeo,
-  led,
   bankX,
-  mats: { steel, steelDark, conc },
+  mats: { steel, steelDark, conc, lawn },
   random: { R, rr, pick, reseed },
 }) {
   const before = reseed(6607);
@@ -39,18 +40,105 @@ export function buildLake({
     X = px(TIP);
   const Q = W(X, 0, -TIP, { ry: hd(TIP) });
   const at = (u, y, t, o) => Q.clone().multiply(W(u, y, -t, o));
-  const local = (g, mat, o) => plain(g.applyMatrix4(Q), mat, o);
+  const local = (g, mat, o) =>
+    plain(g.applyMatrix4(Q), mat, { far: 260, ...o }); // nothing of this is drawn on the first half of the run
   const turned = () => rr(0, 6.28);
-  // a place on the way in; before the ramp starts (t < 0) it follows the bend of the skywalk
   const back = Q.clone().invert();
-  const place = (u, v, t) => {
-    if (t >= 0) return [u, y(t) + v, -t];
-    const s = TIP + t,
-      a = hd(s),
-      [x, z] = along(s);
-    return new T.Vector3(x + u * Math.cos(a), dy(s) + v, z - u * Math.sin(a))
-      .applyMatrix4(back)
-      .toArray();
+  const inside = (x, z) => new T.Vector3(x, 0, z).applyMatrix4(back);
+
+  // ---- the line of the loop: straight past the terrace, then round both ends of the lake. a is metres along it, + to the right;
+  // o is metres from its middle, + towards the water
+  const far = (q, s) => {
+    const p = inside(q * (bankX(s) + 6.5), -s);
+    return [p.x, -p.z];
+  };
+  const line = (() => {
+    const half = (q) => [
+        [q * 30, LOOP],
+        [q * 62, LOOP + 1],
+        [q * 104, LOOP + 14],
+        far(q, 562),
+        far(q, 600),
+        far(q, 660),
+        far(q, 706),
+      ],
+      c = new T.CatmullRomCurve3(
+        [...half(-1).reverse(), [0, LOOP], ...half(1)].map(
+          ([u, t]) => new T.Vector3(u, 0, t),
+        ),
+        false,
+        "centripetal",
+      );
+    c.arcLengthDivisions = 600;
+    const pts = c.getSpacedPoints(600),
+      step = c.getLength() / 600;
+    let mid = 0;
+    pts.forEach((p, i) => {
+      if (Math.abs(p.x) < Math.abs(pts[mid].x)) mid = i;
+    });
+    const zero = mid - pts[mid].x / step; // the point in front of the steps
+    return { pts, step, zero };
+  })();
+  const A0 = -line.zero * line.step + 1,
+    A1 = (600 - line.zero) * line.step - 1;
+  /** [u, t, and the way the path goes there] */
+  const loop = (a, o = 0) => {
+    const k = Math.max(0, Math.min(598.999, a / line.step + line.zero)),
+      i = Math.floor(k),
+      f = k - i,
+      { pts } = line,
+      turn = (j) => {
+        const p = pts[Math.max(0, j - 1)],
+          q = pts[Math.min(600, j + 1)],
+          l = Math.hypot(q.x - p.x, q.z - p.z);
+        return [(q.x - p.x) / l, (q.z - p.z) / l];
+      },
+      [c0, d0] = turn(i),
+      [c1, d1] = turn(i + 1),
+      du = c0 + (c1 - c0) * f,
+      dt = d0 + (d1 - d0) * f;
+    return [
+      pts[i].x + (pts[i + 1].x - pts[i].x) * f - dt * o,
+      pts[i].z + (pts[i + 1].z - pts[i].z) * f + du * o,
+      Math.atan2(dt, du),
+    ];
+  };
+  // how far the lawn on the left reaches out past the path
+  const lawnAt = (a) => 17 * ss(-6, -19, a) * (1 - ss(58, 86, -a)),
+    SHORE = 5.1;
+  const onLoop = (a, o, y, r = {}) => {
+    const [u, t, h] = loop(a, o);
+    return at(u, y, t, { ...r, ry: h + (r.ry || 0) });
+  };
+  /** a strip along the loop; its points are [metres from the middle, height]. uv is in metres: across, along */
+  const band = (pts, a, b, step = 1.5) => {
+    const pos = [],
+      uv = [],
+      idx = [],
+      n = Math.max(1, Math.ceil((b - a) / step));
+    for (let i = 0; i <= n; i++) {
+      const w = a + ((b - a) * i) / n,
+        row = pts(w);
+      row.forEach(([o, v]) => {
+        const [u, t] = loop(w, o);
+        pos.push(u, v, -t);
+        uv.push(o, w);
+      });
+      const k = row.length;
+      if (i)
+        for (let j = 0; j < k - 1; j++) {
+          const q = i * k + j;
+          idx.push(q - k, q, q - k + 1, q, q + 1, q - k + 1);
+        }
+    }
+    // the points go towards the water, so that faces look up
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    const f = g.toNonIndexed();
+    f.computeVertexNormals();
+    return f;
   };
 
   // ---- open water, and a far shore without the old skyline
@@ -65,8 +153,23 @@ export function buildLake({
     });
   purge(
     ["mound", "grass", "reed", "lotus", "egret", "egretD"],
-    (x, s) => s > TIP - 6 && s < 700 && Math.abs(x) < bankX(s) - 5,
+    (x, s) => -inside(x, -s).z > -9 && s < 700 && Math.abs(x) < bankX(s) + 9,
   );
+  // no trees on the loop
+  {
+    const spots = [];
+    for (let a = A0; a < A1; a += 2) {
+      const [u, t] = loop(a);
+      spots.push(new T.Vector3(u, 0, -t).applyMatrix4(Q));
+    }
+    purge(
+      Object.keys(pools).filter((n) => /^(rain|wide|small)[LWI]/.test(n)),
+      (x, s) =>
+        s > TIP - 12 &&
+        s < 712 &&
+        spots.some((p) => Math.hypot(p.x - x, p.z + s) < 5.5),
+    );
+  }
   purge(
     ["tower", "mast", "beacon", "spire", "crown"],
     (x, s) => s > 690 && Math.abs(x - X) < 0.95 * (s - TIP) + 20,
@@ -93,140 +196,397 @@ export function buildLake({
       },
     );
 
-  // ---- the ramp and the way in
-  const height = (t) =>
-      top + (DECK - top) * (t < RAMP ? ss(-4, RAMP + 3, t) : 1),
-    h0 = height(0) - top,
-    y = (t) => height(t) - h0 * (1 - ss(0, 8, t)),
-    side = (t) => 2.36 + (WAY - 2.36) * ss(0, 7, t),
-    LAST = CENTRE - Math.sqrt(RADIUS ** 2 - WAY ** 2) + 0.6;
-  /** a strip along the ramp; its points are [metres from the middle, height above the deck] */
-  const strip = (pts, a, b, step = 1) => {
-    const pos = [],
-      uv = [],
-      idx = [],
-      N = Math.ceil((b - a) / step);
-    for (let i = 0; i <= N; i++) {
-      const t = a + ((b - a) * i) / N;
-      pts(t).forEach(([u, v]) => {
-        pos.push(...place(u, v, t));
-        uv.push(u * 0.34, t * 0.34);
-      });
-      const k = pos.length / 3 / (i + 1);
-      if (i)
-        for (let j = 0; j < k - 1; j++) {
-          const q = i * k + j;
-          idx.push(q - k, q - k + 1, q, q, q - k + 1, q + 1);
-        }
-    }
-    const g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    const f = g.toNonIndexed();
-    f.computeVertexNormals();
-    return f;
-  };
-  floor.side = T.DoubleSide;
-  local(
-    strip(
-      (t) => [
-        [-side(t), -0.012],
-        [side(t), -0.012],
-      ],
-      -1.5,
-      LAST,
+  // ---- the land between the skywalk and the water
+  const piles = [],
+    stone = std(
+      {
+        map: tex.pla_d,
+        normalMap: tex.pla_n,
+        color: 0xb8a98f,
+        roughness: 0.92,
+        side: T.DoubleSide,
+      },
+      {
+        key: "k_stone",
+        color:
+          "diffuseColor.rgb*=.72+.45*vns(vGW.xz*1.7+vGW.y*3.);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.1,.095,.07),smoothstep(.55,-.1,vGW.y)*.7);",
+      },
     ),
-    floor,
+    // exposed gravel with bands of small setts across it and along both kerbs, and a dashed white line
+    gravel = std(
+      { roughness: 0.95, color: 0xffffff },
+      {
+        key: "k_gravel",
+        vhead: "varying vec2 vQ;",
+        vbegin: "vQ=uv;",
+        fhead: "varying vec2 vQ;",
+        color: `{vec2 q=vQ;float w=fwidth(q.x)+fwidth(q.y),near=1.-smoothstep(.02,.12,w);vec3 c=vec3(.235,.185,.135)*(.82+.3*vns(vGW.xz*.6)+.12*vns(vGW.xz*4.));c*=1.+(hsh(floor(vGW.xz*55.))-.5)*.8*near;
+        float row=abs(mod(q.y+3.5,7.)-3.5),pave=max(smoothstep(.36+w,.36,row),smoothstep(${(HALF - 0.42).toFixed(2)}-w,${(HALF - 0.42).toFixed(2)},abs(q.x)));vec2 t=q/.36,f=abs(fract(t)-.5);vec3 p=vec3(.36,.31,.285)*(.8+.35*hsh(floor(t)));p*=1.-.5*smoothstep(.43,.49,max(f.x,f.y))*(1.-smoothstep(.05,.25,w));c=mix(c,p,pave);
+        float d=smoothstep(.06+w,.06,abs(q.x+.35))*step(fract(q.y/2.2),.45);c=mix(c,vec3(.66,.65,.6),d*(1.-pave)*.9);diffuseColor.rgb=c;}`,
+        // a lantern every 14 m on the park side
+        light: `{vec2 l=vec2(vQ.x+${(HALF + 0.5).toFixed(1)},mod(vQ.y,14.)-7.);reflectedLight.indirectDiffuse+=material.diffuseColor*uNight*vec3(1.,.78,.5)*4.2/(1.+dot(l,l)*.16);}`,
+      },
+    ),
+    paving = std(
+      { map: tex.pla_d, normalMap: tex.pla_n, roughness: 0.9 },
+      {
+        key: "k_paving",
+        color:
+          "{vec2 t=vGW.xz/vec2(1.2,.6),f=abs(fract(t)-.5);float w=fwidth(t.x)+fwidth(t.y),l=dot(diffuseColor.rgb,vec3(.33));vec3 c=vec3(.3,.295,.285)*(.7+.6*l)*(.86+.2*hsh(floor(t)))*(.85+.3*vns(vGW.xz*.5));c*=1.-.35*smoothstep(.46,.49,max(f.x,f.y))*(1.-smoothstep(.1,.6,w));diffuseColor.rgb=c;}",
+        light:
+          "reflectedLight.indirectDiffuse+=material.diffuseColor*uNight*vec3(1.,.8,.55)*.4;",
+      },
+    ),
+    rust = std({ map: tex.rain_w, color: 0xa8643a, roughness: 0.8 }),
+    green = std({ color: 0x1d4a40, roughness: 0.55, metalness: 0.3 });
+  const side = (a) => 1 - ss(66, 100, Math.abs(a)),
+    inner = (a) => -5 - 13.5 * side(a),
+    water = (a) => SHORE + lawnAt(a);
+  const ground = band(
+    (a) => [
+      [inner(a) - 2.5, -0.6],
+      [inner(a), 0.72],
+      [inner(a) + 1.5, DECK - 0.04],
+      [-HALF, DECK - 0.03],
+      [HALF, DECK - 0.03],
+      [HALF + 0.4 * (water(a) - HALF), DECK - 0.03],
+      [HALF + 0.7 * (water(a) - HALF), DECK - 0.03],
+      [water(a) - 0.05, DECK - 0.4],
+    ],
+    A0,
+    A1,
+    2,
+  );
+  {
+    const u = ground.attributes.uv,
+      p = ground.attributes.position;
+    for (let i = 0; i < u.count; i++)
+      u.setXY(i, p.getX(i) * 0.2, p.getZ(i) * 0.2);
+  }
+  local(ground, lawn);
+  local(
+    band(
+      () => [
+        [-HALF, DECK + 0.01],
+        [HALF, DECK + 0.01],
+      ],
+      A0,
+      A1,
+    ),
+    gravel,
+  );
+  // the concrete rim of the lawn, and the wall that holds the rest of the shore
+  const near = 78;
+  local(
+    join([
+      band(
+        (a) => {
+          const w = Math.min(1.5, lawnAt(a));
+          return [
+            [water(a) - w, DECK - 0.02],
+            [water(a) - w, DECK + 0.05],
+            [water(a), DECK + 0.03],
+            [water(a), -0.7],
+          ];
+        },
+        A0,
+        A1,
+      ),
+    ]),
+    stone,
+  );
+  // stone planters, open where the bridge goes out and along the lawn
+  const BEDS = [
+    [-7.5, -WAY - 0.9],
+    [WAY + 0.9, near],
+    [-near - 14, -84],
+  ];
+  local(
+    join(
+      BEDS.flatMap(([a, b]) => [
+        band(
+          () => [
+            [HALF + 0.15, DECK],
+            [HALF + 0.15, DECK + 0.46],
+            [HALF + 0.5, DECK + 0.46],
+            [HALF + 0.5, DECK + 0.3],
+            [SHORE - 0.3, DECK + 0.3],
+            [SHORE - 0.3, DECK + 0.46],
+            [SHORE, DECK + 0.46],
+            [SHORE, DECK - 0.3],
+          ],
+          a,
+          b,
+        ),
+        ...[a, b].map((e) => {
+          const [u, t, h] = loop(e, (HALF + SHORE) / 2 + 0.07);
+          return new T.BoxGeometry(0.34, 0.46, SHORE - HALF - 0.15)
+            .rotateY(h)
+            .translate(u, DECK + 0.23, -t);
+        }),
+      ]),
+    ),
+    stone,
     { cast: true },
   );
-  const rails = [],
-    thin = [];
-  for (const q of both) {
-    rails.push(
-      strip(
-        (t) => [
-          [q * side(t), 0.02],
-          [q * (side(t) + 0.16), 0.02],
-          [q * (side(t) + 0.16), -0.5],
-          [q * (side(t) - 0.5), -0.5],
-        ],
+
+  // ---- the steps down, between low hedges, and the terrace at their foot
+  const TOP = top,
+    N = 20,
+    RUN = 0.36,
+    FOOT = 0.2 + N * RUN;
+  {
+    const steps = [
+      box(STAIR * 2, TOP - 0.7, 1.2, 0, 0.7 + (TOP - 0.7) / 2 - 0.02, 0.4),
+    ];
+    for (let i = 0; i < N; i++) {
+      const h = TOP - ((TOP - DECK) * (i + 1)) / (N + 1) - 0.7;
+      steps.push(
+        box(STAIR * 2, h, RUN, 0, 0.7 + h / 2, -(0.2 + (i + 0.5) * RUN)),
+      );
+    }
+    local(join(steps), paving, { cast: true });
+    const drop = (TOP - DECK) / (N * RUN),
+      rails = [];
+    for (const q of both) {
+      const u = q * (STAIR - 0.12);
+      for (const v of [1, 0.55])
+        rails.push(
+          bar([u, TOP + v, -0.2], [u, DECK + v, -FOOT], 0.05),
+          // back to the rail of the skywalk
+          bar([u, TOP + v, -0.2], [q * 2.45, TOP + v, -0.1], 0.05),
+        );
+      for (let t = 0.2; t <= FOOT + 0.01; t += (FOOT - 0.2) / 4) {
+        const y = TOP - (t - 0.2) * drop;
+        rails.push(box(0.05, 1.05, 0.05, u, y + 0.5, -t));
+      }
+    }
+    local(join(rails), steel, { cast: true });
+    local(
+      box(
+        26,
+        0.05,
+        LOOP - HALF - FOOT + 0.7,
         0,
-        LAST,
+        DECK - 0.015,
+        -(FOOT + LOOP - HALF) / 2 + 0.3,
       ),
+      paving,
     );
-    for (const [v, r] of [
-      [1.05, 0.045],
-      [0.62, 0.025],
-      [0.2, 0.025],
-    ])
-      rails.push(
-        strip(
-          (t) => {
-            const u = q * (side(t) + 0.06);
-            return [
-              [u - r, v - r],
-              [u - r, v + r],
-              [u + r, v + r],
-              [u + r, v - r],
-              [u - r, v - r],
-            ];
-          },
-          -WHITE,
-          LAST,
+  }
+  // clipped hedges beside the steps
+  const leafy = std(
+    { color: 0xffffff, roughness: 0.95 },
+    {
+      key: "k_leafy",
+      color:
+        "{float n=vns(vGW.xz*5.+vec2(vGW.y*7.,-vGW.y*5.))*.5+vns(vGW.xz*vec2(19.,23.)+vec2(vGW.y*29.,-vGW.y*17.))*.5;diffuseColor.rgb=mix(vec3(.03,.06,.015),vec3(.17,.25,.06),n)*(.6+.8*n);}",
+    },
+  );
+  {
+    const hedges = [];
+    for (const q of both) {
+      for (const [t, h, w] of [
+        [10.6, 0.75, 1.3],
+        [7.4, 1.05, 1.5],
+        [4.0, 1.4, 1.7],
+      ])
+        hedges.push(box(9, h, w, q * (STAIR + 5.2), DECK + h / 2 - 0.05, -t));
+      // along the park side of the path
+      hedges.push(
+        band(
+          () => [
+            [-HALF - 2.4, DECK - 0.1],
+            [-HALF - 2.4, DECK + 0.62],
+            [-HALF - 1.9, DECK + 0.72],
+            [-HALF - 1.3, DECK + 0.6],
+            [-HALF - 1.3, DECK - 0.1],
+          ],
+          ...(q > 0 ? [15, near] : [-near, -15]),
           1.5,
         ),
       );
-    for (let t = -WHITE; t < LAST; t += 1.55)
-      rails.push(box(0.09, 1.12, 0.09, ...place(q * (side(t) + 0.06), 0.5, t)));
-    // the gate, standing open: a short fixed panel and a leaf folded back along the rail
-    const G = RAMP + 1.5,
-      leaf = (a, b) => {
-        const n = 11;
-        for (const v of [0.12, 1.05])
-          thin.push(bar([a[0], y(G) + v, a[1]], [b[0], y(G) + v, b[1]], 0.05));
-        for (let i = 0; i <= n; i++) {
-          const k = i / n;
-          thin.push(
-            box(
-              0.026,
-              0.95,
-              0.026,
-              a[0] + (b[0] - a[0]) * k,
-              y(G) + 0.58,
-              a[1] + (b[1] - a[1]) * k,
-            ),
-          );
+    }
+    local(join(hedges), leafy, { cast: true });
+  }
+  // a rail of rust-brown posts, and green lanterns
+  {
+    const rail = [];
+    for (const [a, b] of [
+      [15, near],
+      [-near, -15],
+    ]) {
+      for (const [v, r] of [
+        [1.02, 0.07],
+        [0.5, 0.035],
+      ])
+        rail.push(
+          band(
+            () => [
+              [-HALF - 0.62 - r, DECK + v - r],
+              [-HALF - 0.62 - r, DECK + v + r],
+              [-HALF - 0.62 + r, DECK + v + r],
+              [-HALF - 0.62 + r, DECK + v - r],
+              [-HALF - 0.62 - r, DECK + v - r],
+            ],
+            a,
+            b,
+            2,
+          ),
+        );
+      for (let w = a; w <= b; w += 2.1) {
+        const [u, t, h] = loop(w, -HALF - 0.62);
+        rail.push(
+          new T.BoxGeometry(0.13, 1.08, 0.13)
+            .rotateY(h)
+            .translate(u, DECK + 0.52, -t),
+        );
+      }
+    }
+    rust.side = T.DoubleSide;
+    local(join(rail), rust, { cast: true });
+    pool(
+      "k_lantern",
+      join([
+        cyl(0.13, 0.5, 10, 0, 0.25, 0),
+        cyl(0.05, 3.2, 8, 0, 1.9, 0),
+        cyl(0.13, 0.08, 6, 0, 3.52, 0),
+        new T.ConeGeometry(0.26, 0.26, 6).translate(0, 4.14, 0),
+      ]),
+      green,
+      { cast: true, block: 150 },
+    );
+    pool(
+      "k_lanternG",
+      new T.CylinderGeometry(0.2, 0.12, 0.46, 6).translate(0, 3.79, 0),
+      lampMat(0xffd9a0, 0.12, 9),
+      { recv: false, block: 150 },
+    );
+    for (let a = -91; a <= 91; a += 14) {
+      if (Math.abs(a) < 10) continue;
+      const m = onLoop(a, -HALF - 0.5, DECK);
+      put("k_lantern", m);
+      put("k_lanternG", m);
+    }
+  }
+  // big trees on the park side, clear of the view from the skywalk
+  for (const [u, t, h, k] of [
+    [27, 3, 11, "rain"],
+    [39, 5, 12, "rain"],
+    [53, 2, 11, "wide"],
+    [66, 5, 12, "rain"],
+    [-28, 2, 11, "rain"],
+    [-41, 4.5, 12, "wide"],
+    [-54, 2, 12, "rain"],
+    [-67, 5, 11, "rain"],
+  ])
+    tree(
+      k,
+      at(u, DECK - 0.1, t, { ry: rr(0, 6.28), sx: h, sy: h * 0.9, sz: h }),
+    );
+
+  // ---- the white bridge to the plaza
+  const EDGE = LOOP + SHORE - 0.3,
+    LAST = CENTRE - Math.sqrt(RADIUS ** 2 - WAY ** 2) + 0.6;
+  {
+    const len = LAST - EDGE,
+      mid = -(LAST + EDGE) / 2,
+      rails = [];
+    local(box(WAY * 2, 0.3, len + 1.9, 0, DECK - 0.145, mid + 0.95), floor, {
+      cast: true,
+    });
+    for (const q of both) {
+      const u = q * (WAY + 0.06);
+      rails.push(box(0.2, 0.55, len, u, DECK - 0.24, mid));
+      for (const [v, r] of [
+        [1.05, 0.09],
+        [0.62, 0.05],
+        [0.2, 0.05],
+      ])
+        rails.push(box(r, r, len, u, DECK + v, mid));
+      for (let i = 0, n = Math.round(len / 1.5); i <= n; i++)
+        rails.push(
+          box(0.09, 1.12, 0.09, u, DECK + 0.5, -(EDGE + (len * i) / n)),
+        );
+      piles.push(cyl(0.22, 1.6, 12, q * 2.2, 0.1, mid));
+    }
+    local(join(rails), white, { cast: true });
+  }
+
+  // ---- the stage in the middle of the plaza, and the fountain behind it
+  {
+    const r = 9.5,
+      h = 1.7;
+    local(
+      join([
+        new T.CylinderGeometry(r, r, h, 72, 1, true).translate(
+          0,
+          DECK + h / 2,
+          -CENTRE,
+        ),
+        new T.CylinderGeometry(r + 0.12, r + 0.12, 0.12, 72, 1, true).translate(
+          0,
+          DECK + h - 0.06,
+          -CENTRE,
+        ),
+      ]),
+      white,
+      { cast: true },
+    );
+    local(
+      new T.CircleGeometry(r + 0.12, 72)
+        .rotateX(-Math.PI / 2)
+        .translate(0, DECK + h, -CENTRE),
+      std(
+        { color: 0xffffff, roughness: 0.75 },
+        {
+          key: "k_stage",
+          // rings of plain petals
+          color: `{vec2 p=vGW.xz-vec2(${middle.x.toFixed(2)},${middle.z.toFixed(2)});float r=length(p),a=atan(p.y,p.x),w=fwidth(r)*1.5,k=floor(r/1.6),n=8.+k*6.;float q=abs(fract(a/6.28318*n+.5*mod(k,2.))-.5)*2.,f=fract(r/1.6);float petal=smoothstep(.1+w,-w,abs(f-.5)-.42*sqrt(max(0.,1.-q*q)));vec3 c=mix(vec3(.8,.8,.77),vec3(.56,.47,.5),petal*step(r,${(r - 1).toFixed(1)})*.75);diffuseColor.rgb=c*(.9+.15*vns(vGW.xz*2.));}`,
+          light:
+            "reflectedLight.indirectDiffuse+=material.diffuseColor*uNight*vec3(1.,.88,.7)*.5;",
+        },
+      ),
+    );
+    // jets: upright cards whose spray streams with the clock, so it stands still when motion is reduced
+    const jets = [],
+      jet = (u, t, tall, wide) => {
+        for (let i = 0; i < 3; i++) {
+          const g = new T.PlaneGeometry(wide, tall, 1, 1)
+            .translate(0, tall / 2, 0)
+            .rotateY((i * Math.PI) / 3 + 0.3)
+            .translate(u, 0, -t);
+          jets.push(g);
         }
       };
-    leaf([q * WAY, -G], [q * (WAY - 1.3), -G]);
-    leaf([q * (WAY - 1.3), -G], [q * (WAY - 0.75), -G - 1.7]);
-    thin.push(box(0.12, 1.25, 0.12, q * (WAY - 1.3), y(G) + 0.62, -G));
+    const FT = CENTRE + RADIUS + 13,
+      FU = -9;
+    jet(FU, FT, 18, 9);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      jet(FU + Math.cos(a) * 9, FT + Math.sin(a) * 5, i % 2 ? 5.5 : 8, 3.4);
+    }
+    const spray = std(
+      {
+        color: 0xf4f8fa,
+        roughness: 1,
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+      },
+      {
+        key: "k_spray",
+        vhead: "varying vec2 vQ;",
+        vbegin: "vQ=uv;",
+        fhead: "varying vec2 vQ;",
+        color:
+          "{float x=abs(vQ.x-.5)*2.,y=vQ.y,t=uTime*1.7,seed=floor(vGW.x*.4)*3.1;float body=smoothstep(.1+.75*sqrt(y)*(1.-.6*y),0.,x);float n=vns(vec2(vQ.x*13.+seed,y*7.-t))*.6+vns(vec2(vQ.x*31.+seed,y*19.-t*2.6))*.4;float fall=smoothstep(.95,.35,x)*smoothstep(.0,.12,y)*smoothstep(.85,.2,y)*.35*vns(vec2(vQ.x*17.,y*8.+t*1.2));diffuseColor.a=clamp((body*smoothstep(.22,.7,n+.32*(1.-y))+fall)*smoothstep(1.,.72,y+.25*n),0.,1.)*.8;}",
+        light:
+          "reflectedLight.indirectDiffuse+=vec3(.35,.38,.4)*(1.-uNight)+vec3(.3,.27,.22)*uNight;",
+      },
+    );
+    local(join(jets), spray, { recv: false }).renderOrder = 3;
   }
-  local(join(rails), white, { cast: true });
-  local(join(thin), white, { cast: true, noMirror: true });
-  local(
-    join(
-      both.map((q) =>
-        strip(
-          (t) => [
-            [q * (side(t) - 0.05), 0.05],
-            [q * (side(t) - 0.1), 0.07],
-          ],
-          -WHITE,
-          LAST,
-        ),
-      ),
-    ),
-    led,
-    { recv: false },
-  );
-  const piles = [];
-  for (let t = 3; t < LAST; t += 7)
-    both.forEach((q) => {
-      const h = y(t) - 0.3;
-      piles.push(cyl(0.22, h + 0.5, 12, q * 1.7, h / 2 - 0.25, -t));
-    });
 
   // ---- the plaza
   const ring = (pts, from = Math.asin((WAY + 0.35) / RADIUS)) =>
@@ -401,24 +761,63 @@ export function buildLake({
       }),
     );
   }
-  // the same hedge along the shore, seen from far away
-  const edge = [];
-  for (const q of both)
-    for (let s = 520; s < 700; s += 1.1)
-      edge.push([q * (bankX(s) + 3.4), s, q]);
-  for (let x = -142; x < 142; x += 1.1) edge.push([x, 704.5, 0]);
-  edge.forEach(([x, s]) => {
-    if (Math.sin(x * 0.11 + s * 0.07) < -0.82) return;
+  // and in the planters along the path; on the far shore it is seen from a distance only
+  local(
+    join(
+      BEDS.map(([a, b]) =>
+        band(
+          () => [
+            [HALF + 0.45, DECK + 0.3],
+            [HALF + 0.4, DECK + 0.72],
+            [HALF + 0.95, DECK + 0.95],
+            [SHORE - 0.2, DECK + 0.78],
+            [SHORE - 0.2, DECK + 0.3],
+          ],
+          a + 0.3,
+          b - 0.3,
+        ),
+      ),
+    ),
+    hedge,
+    { cast: true },
+  );
+  for (const [a, b] of BEDS)
+    for (let w = a + 0.4; w < b - 0.4; w += Math.abs(w) < 40 ? 0.055 : 0.16) {
+      const k = rr(0.36, 0.6);
+      bloom(
+        onLoop(w, rr(HALF + 0.3, SHORE - 0.1), DECK + rr(0.46, 0.8), {
+          ry: turned(),
+          rx: rr(-0.35, 0.35),
+          sx: k,
+          sy: k * rr(0.62, 0.95),
+          sz: k,
+        }),
+      );
+    }
+  for (let a = A0; a < A1; a += 1.1) {
+    if (Math.abs(a) < 96 || Math.sin(a * 0.09) < -0.82) continue;
     const w = rr(1.6, 2.4);
     bloom(
-      W(x + rr(-0.5, 0.5), 0.35, -s + rr(-0.4, 0.4), {
+      onLoop(a, rr(4.2, 5), 0.55, {
         ry: turned(),
         sx: w,
         sy: w * rr(0.6, 0.8),
         sz: w,
       }),
     );
-  });
+  }
+  for (let x = -142; x < 142; x += 1.1) {
+    if (Math.sin(x * 0.11) < -0.82) continue;
+    const w = rr(1.6, 2.4);
+    bloom(
+      W(x + rr(-0.5, 0.5), 0.35, -704.5 + rr(-0.4, 0.4), {
+        ry: turned(),
+        sx: w,
+        sy: w * rr(0.6, 0.8),
+        sz: w,
+      }),
+    );
+  }
 
   // ---- tall lamps with a ring of lights
   {
@@ -495,37 +894,75 @@ export function buildLake({
         W(X + x, 0, -s, { ry: turned(), sx: 1.25, sy: 1.25, sz: 1.25 }),
       );
     plain(box(16, 0.3, 3, X + 53, 0.5, -650), white);
-    const frond = [];
-    for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * 6.283,
-        up = 0.9 + 0.5 * Math.sin(k * 2.4),
-        f = (r) => [
-          Math.cos(a) * r * 2.9,
-          up * Math.sin(r * 2.3) - 1.5 * r * r,
-          Math.sin(a) * r * 2.9,
+    // a royal palm: arching fronds with leaflets down both sides, over a green shaft and a smooth grey trunk
+    const leaf = [];
+    for (let k = 0; k < 15; k++) {
+      const a = k * 2.4,
+        lift = 1.15 - 0.075 * k,
+        c = Math.cos(a),
+        d = Math.sin(a),
+        spine = (r) => [
+          c * r * 3.1 * (1 - 0.12 * r),
+          0.5 + lift * Math.sin(r * 2.1) * 1.5 - 1.9 * r * r,
+          d * r * 3.1 * (1 - 0.12 * r),
         ];
-      for (let i = 0; i < 4; i++)
-        frond.push(bar(f(i / 4), f((i + 1) / 4), 0.6 - i * 0.12, 0.05));
+      for (let i = 1; i <= 21; i++) {
+        const r = i / 21,
+          p = spine(r),
+          q = spine(r - 0.042),
+          l = 0.95 * Math.sin(0.35 + r * 2.5);
+        for (const e of both)
+          leaf.push(
+            ...q,
+            ...p,
+            p[0] - d * e * l + c * 0.35,
+            p[1] - l * 0.85,
+            p[2] + c * e * l + d * 0.35,
+          );
+      }
     }
-    pool("k_frond", join(frond), std({ color: 0x4c6b2e, roughness: 0.8 }), {
-      noMirror: true,
-      block: 150,
-    });
+    const frond = new T.BufferGeometry();
+    frond.setAttribute("position", new T.Float32BufferAttribute(leaf, 3));
+    frond.computeVertexNormals();
+    pool(
+      "k_frond",
+      frond,
+      std(
+        { color: 0x3f5a26, roughness: 0.7, side: T.DoubleSide },
+        { key: "k_frond", color: "diffuseColor.rgb*=.7+.6*vns(vGW.xz*2.);" },
+      ),
+      { cast: true, noMirror: true, block: 150 },
+    );
     pool(
       "k_trunk",
-      join([new T.CylinderGeometry(0.17, 0.3, 1, 8).translate(0, 0.5, 0)]),
-      std({ color: 0xb3ab9c, roughness: 0.9 }),
+      new T.CylinderGeometry(0.17, 0.27, 1, 10).translate(0, 0.5, 0),
+      std({ color: 0xa39c8f, roughness: 0.9 }),
+      { cast: true, block: 150 },
+    );
+    pool(
+      "k_shaft",
+      new T.CylinderGeometry(0.1, 0.19, 1.5, 8).translate(0, 0.55, 0),
+      std({ color: 0x6f8a45, roughness: 0.6 }),
       { block: 150 },
     );
-    const palm = (x, s) => {
-      const h = rr(8, 11.5),
-        k = rr(1, 1.3);
-      put("k_trunk", W(x, 0.5, -s, { sy: h }));
-      put("k_frond", W(x, h + 0.4, -s, { ry: turned(), sx: k, sy: k, sz: k }));
+    const palm = (m, ground = 0.5) => {
+      const x = m.elements[12],
+        z = m.elements[14],
+        h = rr(8, 11.5),
+        k = rr(1, 1.25);
+      put("k_trunk", W(x, ground, z, { sy: h }));
+      put("k_shaft", W(x, ground + h, z));
+      put(
+        "k_frond",
+        W(x, ground + h + 0.7, z, { ry: turned(), sx: k, sy: k, sz: k }),
+      );
     };
-    for (const q of both)
-      for (let s = 515; s < 695; s += rr(11, 17)) palm(q * (bankX(s) + 6), s);
-    for (let x = -135; x < 140; x += rr(10, 24)) palm(x, 708);
+    // a row of them stands in the planters, but not where they would cover the plaza
+    for (const a of [15, 22, 29, 36.5, 44, 52, 60, 69, -89])
+      palm(onLoop(a, 4.4, 0), DECK + 0.25);
+    for (let a = 98; a < A1; a += rr(11, 17)) palm(onLoop(a, 4.6, 0));
+    for (let a = -98; a > A0; a -= rr(11, 17)) palm(onLoop(a, 4.6, 0));
+    for (let x = -135; x < 140; x += rr(10, 24)) palm(W(x, 0, -708));
   }
   for (let x = -190; x < 190; x += rr(5, 7.5)) {
     const h = rr(12, 17);
@@ -568,22 +1005,22 @@ export function buildLake({
   // left: a green glass front between white shoulders, a grey tower behind it
   {
     const s = 782,
-      x = spot(-14.5, s);
+      x = spot(7.6, s);
     plain(
       new T.CylinderGeometry(15, 15, 62, 28, 1, false, 0, Math.PI * 2)
         .scale(0.8, 1, 0.6)
         .translate(x - 3, 37, -s + 6),
       curtain(0x3b8583, 2.4),
     );
-    block(-14.5, s + 6, 22, 14, 0, 60, "#e6e7e3", BAND, 7);
-    block(-14.5, s + 2, 36, 26, 0, 9, "#e8e7e1", BAND, 1);
-    block(-14.5, s + 26, 22, 16, 0, 88, "#87919a", DARK, 7);
-    block(-14.5, s + 26, 25, 18, 82, 7, "#a9b2b8", DARK, 7);
+    block(7.6, s + 6, 22, 14, 0, 60, "#e6e7e3", BAND, 7);
+    block(7.6, s + 2, 36, 26, 0, 9, "#e8e7e1", BAND, 1);
+    block(7.6, s + 26, 22, 16, 0, 88, "#87919a", DARK, 7);
+    block(7.6, s + 26, 25, 18, 82, 7, "#a9b2b8", DARK, 7);
   }
   // the blue tower with its corners cut away towards the top
   {
     const s = 776,
-      x = spot(-6.8, s),
+      x = spot(13, s),
       sh = new T.Shape();
     [
       [-14, 0],
@@ -606,29 +1043,29 @@ export function buildLake({
       glass,
     );
     plain(box(1.1, 78, 0.6, x - 1.5, 39, -s + 12.7), steelDark);
-    block(-6.8, s + 8, 15, 14, 0, 34, "#27507c", DARK, 24);
+    block(13, s + 8, 15, 14, 0, 34, "#27507c", DARK, -24);
   }
   // the white tower in stripes, on its long low base
-  block(2.2, 780, 30, 22, 0, 76, "#f3f3f0", BAND);
-  block(2.2, 780, 24, 28, 0, 76, "#f3f3f0", BAND);
-  block(2.2, 780, 26, 24, 76, 6, "#f6f6f3", [60, 1, 0]);
-  block(2.2, 772, 62, 18, 0, 13, "#ecebe5", BAND, 14);
+  block(19.6, 780, 30, 22, 0, 76, "#f3f3f0", BAND);
+  block(19.6, 780, 24, 28, 0, 76, "#f3f3f0", BAND);
+  block(19.6, 780, 26, 24, 76, 6, "#f6f6f3", [60, 1, 0]);
+  block(19.6, 772, 62, 18, 0, 13, "#ecebe5", BAND, 14);
   // cream flats with red hats, then the four slim towers
-  block(9.4, 790, 24, 18, 0, 42, "#e6d9c4", PLAIN);
-  block(9.4, 790, 14, 14, 42, 9, "#e6d9c4", PLAIN, -3);
+  block(-3, 790, 24, 18, 0, 50, "#e6d9c4", PLAIN);
+  block(-3, 790, 14, 14, 50, 7, "#e6d9c4", PLAIN, -3);
   plain(
     new T.ConeGeometry(11, 5, 4)
       .rotateY(Math.PI / 4)
-      .translate(spot(9.4, 790) - 3, 53.4, -790),
+      .translate(spot(-3, 790) - 3, 59.4, -790),
     std({ color: 0xa8432f, roughness: 0.8 }),
   );
   {
     const hats = [];
     for (const [deg, s, h] of [
-      [13.2, 828, 104],
-      [18.6, 818, 116],
-      [21.6, 840, 122],
-      [24.6, 822, 118],
+      [29.4, 828, 88],
+      [33.2, 818, 98],
+      [36.4, 840, 104],
+      [40, 822, 92],
     ]) {
       const x = spot(deg, s);
       for (const [dx, dz, w, l, k] of [
@@ -652,20 +1089,23 @@ export function buildLake({
   }
   // what fills the gaps, near and in the haze
   for (const [deg, s, w, h, c, look] of [
-    [-40, 800, 26, 44, "#d8d2c6", PLAIN],
-    [-34, 830, 24, 78, "#c3c9cc", PLAIN],
-    [-29.5, 800, 30, 36, "#e2ddd2", BAND],
-    [-25.5, 850, 20, 92, "#9fb2bd", DARK],
-    [-21.5, 815, 22, 54, "#d6cdbd", PLAIN],
-    [-1.6, 850, 20, 58, "#b9c4c8", PLAIN],
-    [6.6, 850, 22, 50, "#cfd2cf", PLAIN],
-    [10.8, 860, 18, 64, "#c9ccc8", PLAIN],
-    [16, 796, 26, 32, "#ebe6da", PLAIN],
-    [22.4, 794, 40, 24, "#eae6dc", BAND],
-    [28.6, 812, 24, 46, "#e0d8c9", PLAIN],
-    [32.6, 850, 22, 82, "#b4a08c", PLAIN],
-    [37, 810, 30, 40, "#d9d6cd", BAND],
-    [41, 840, 24, 66, "#c2cacd", DARK],
+    [-42, 800, 26, 34, "#d8d2c6", PLAIN],
+    [-37, 830, 22, 60, "#c3c9cc", PLAIN],
+    [-33.5, 850, 18, 72, "#aab4ba", DARK],
+    [-30, 800, 30, 26, "#e2ddd2", BAND],
+    [-26.5, 840, 22, 44, "#d6cdbd", PLAIN],
+    [-22.6, 815, 20, 50, "#e4dfd6", PLAIN],
+    [-19.8, 850, 18, 62, "#9fb2bd", DARK],
+    [-16.4, 800, 34, 28, "#d9d2c4", PLAIN],
+    [-12.6, 835, 20, 48, "#cfc9bd", PLAIN],
+    [-8.6, 800, 30, 30, "#e6e2d8", BAND],
+    [1.2, 850, 20, 34, "#b9c4c8", PLAIN],
+    [3.4, 870, 16, 78, "#8d8f8a", DARK],
+    [5, 880, 15, 90, "#6f7d86", DARK],
+    [24.6, 796, 30, 24, "#ebe6da", PLAIN],
+    [26.6, 850, 22, 60, "#cfd2cf", PLAIN],
+    [31.4, 794, 40, 20, "#eae6dc", BAND],
+    [44, 840, 24, 66, "#c2cacd", DARK],
   ])
     block(deg, s, w, w * 0.8, 0, h, c, look);
   for (let i = 0; i < 46; i++)
@@ -680,7 +1120,34 @@ export function buildLake({
       pick([PLAIN, DARK, PLAIN]),
     );
 
+  // where people sit on the lawn, all turned to the water
+  const seats = [];
+  for (let i = 0; i < 400 && seats.length < 26; i++) {
+    const a = -(9 + 40 * R() ** 1.3),
+      deep = lawnAt(a);
+    if (deep < 6) continue;
+    const o = HALF + 1.6 + R() * (deep - 2.4),
+      group = R() < 0.35 ? 1 : R() < 0.7 ? 2 : 3;
+    if (seats.some((q) => Math.hypot(q.a - a, q.o - o) < 2.9)) continue;
+    for (let k = 0; k < group; k++) {
+      const w = a + k * rr(0.75, 0.95),
+        d = o + rr(-0.25, 0.25),
+        turn = rr(-0.45, 0.45);
+      const m = onLoop(w, d, DECK - 0.02, { ry: Math.PI + turn });
+      seats.push({ a: w, o: d, m });
+    }
+  }
   reseed(before);
+  const v = new T.Vector3();
+  return {
+    seats,
+    /** a place on the loop path, with the way someone running towards +a faces */
+    at(a, o) {
+      const [u, t, h] = loop(a, o);
+      v.set(u, DECK + 0.01, -t).applyMatrix4(Q);
+      return [v.x, v.y, v.z, Math.PI / 2 + h + hd(TIP)];
+    },
+  };
 
   // where the flowers thin out
   function vary(a) {

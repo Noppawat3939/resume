@@ -13,7 +13,8 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
-import { TIP, WHITE, buildLake } from "./lake.js";
+import { TIP, buildLake } from "./lake.js";
+import { buildResting } from "./resting.js";
 import { buildDogs } from "./dogs.js";
 import { buildMonitors } from "./monitor.js";
 import {
@@ -713,8 +714,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
       );
     });
   };
-  const led = Object.assign(lampMat(0xffa65a, 0.02, 5), { side: T.DoubleSide }),
-    ends = TIP - WHITE;
+  const led = Object.assign(lampMat(0xffa65a, 0.02, 5), { side: T.DoubleSide });
   pale.side = steelDark.side = T.DoubleSide;
   pool(
     "post",
@@ -726,7 +726,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     { cast: true },
   );
   flared(B1, T0 - 4);
-  flared(T1 + 3, ends);
+  flared(T1 + 3, TIP);
   // lamp posts on the bridge
   pool(
     "lampPost",
@@ -4033,7 +4033,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     mats: { steel, steelDark, conc, lawn, corr },
     random: { R, rr, pick, reseed },
   });
-  buildLake({
+  const lakeside = buildLake({
     tex,
     std,
     lampMat,
@@ -4048,9 +4048,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
     join,
     bar,
     tuftGeo,
-    led,
     bankX,
-    mats: { steel, steelDark, conc },
+    mats: { steel, steelDark, conc, lawn },
     random: { R, rr, pick, reseed },
   });
   flush();
@@ -4317,6 +4316,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     S.h = new T.Box3().setFromObject(S.g).getSize(new T.Vector3()).y;
     S.key = "kit" + k;
   }
+  buildResting({ SETS, tex, std, scene, seats: lakeside.seats, tops: TOPS });
   const looks = LOOKS.map((L) => {
     const g = cloneRig(SETS[L.s].g),
       drop = [];
@@ -4951,7 +4951,50 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     }
     return true;
   }
+  // Near the lake some of the crowd leave the skywalk, where they would be out of sight, and go round the loop path instead
+  const LOOP_FROM = 420,
+    REACH = 74,
+    hosts = crowd.filter((k) => k.v).slice(0, 7);
+  hosts.forEach((k, i) => {
+    k.tour = {
+      a: null,
+      home: -58 + i * 19,
+      dir: i % 2 ? -1 : 1,
+      // runners keep left, walkers at the edge
+      o: k.kind === "walk" ? 2.65 : 0.75 + (i >> 1) * 0.5,
+    };
+  });
+  function tour(k, s, dt, still, jump) {
+    const t = k.tour;
+    if (s < LOOP_FROM - 8) {
+      if (t.a !== null) k.yaw = null;
+      t.a = null;
+      return false;
+    }
+    if (t.a === null) {
+      if (!jump && (k.g.visible || s < LOOP_FROM)) return false;
+      t.a = t.home;
+    }
+    if (!still) t.a += k.v * t.dir * dt;
+    if (Math.abs(t.a) > REACH) t.a = -REACH * Math.sign(t.a);
+    const [x, y, z, yaw] = lakeside.at(t.a, t.o * t.dir);
+    k.g.position.set(x, y, z);
+    k.g.rotation.set(0, t.dir > 0 ? yaw : yaw + Math.PI, 0);
+    k.on = false; // nobody on the skywalk has to make room for them
+    k.g.visible = true;
+    if (k.far) {
+      k.far = false;
+      k.casts?.forEach((o) => (o.castShadow = true));
+    }
+    if (!still) k.m.update(dt);
+    else if (!k.once) {
+      k.once = 1;
+      k.m.update(0.3);
+    }
+    return true;
+  }
   function people(s, v, dt, still, wide) {
+    const jump = still || Math.abs(s - self.s) > 2;
     // before near is emptied: seen may be the same list
     const turning = branch.update(
       s,
@@ -4981,6 +5024,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       if (k.x) {
         if (!messi(k, s, v, dt, still)) return;
       } else {
+        if (k.tour && tour(k, s, dt, still, jump)) return;
         if (!still) {
           const go = mon.pace(k, dt); // may step them back, so it goes first
           k.q += k.v * k.dir * dt * go;
@@ -5196,10 +5240,14 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     aim.copy(
       P(
         s + reachAhead,
-        lens.lat * 0.3 + 0.87 + (still ? 0 : Math.sin(time * 0.43) * 0.05),
+        lens.lat * 0.3 +
+          0.87 -
+          2.4 * ss(462, 488, s) + // and to the lawn on the left
+          (still ? 0 : Math.sin(time * 0.43) * 0.05),
         dy(s + reachAhead) +
           1.78 +
-          (((tall ? 3.9 : 2.3) - 1.78) * (reachAhead + back)) / (13 + back),
+          (((tall ? 3.9 : 2.3) - 1.78) * (reachAhead + back)) / (13 + back) -
+          1.1 * ss(462, 488, s), // down a little at the end, to take in the path and the lawn
       ),
     );
     camera.position.copy(eye);
