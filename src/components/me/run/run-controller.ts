@@ -32,6 +32,13 @@ export type RunEvents = {
 const HOLD = 1400 + 3000; // the line draws, then the card stays 3 s
 const FADE = 400;
 
+// Least time between two pictures, in ms. The scene is tuned to be ready 60 times a second, so a 120 Hz or
+// 144 Hz screen gets every second one at an even pace; screens up to 100 Hz still get them all.
+const RUN_GAP = 9.5;
+// While nobody moves the view, 30 a second keep the people and the water going for half the work
+const REST_GAP = 28;
+const CALM_AFTER = 1000;
+
 type Hand = {
   id: number;
   touch: boolean;
@@ -59,6 +66,7 @@ export class RunController {
   private light: boolean | null = null; // what the clock last said
 
   private before = performance.now();
+  private stirred = performance.now(); // when something last moved the view
   private pos = 0; // metres
   private speed = 0; // m/s
   private at = 0; // eased scroll, px
@@ -102,8 +110,10 @@ export class RunController {
     this.readClock();
     this.timers.clock = setInterval(() => this.readClock(), 5000);
     const loop = (now: number) => {
-      this.tick(now);
       this.frameId = requestAnimationFrame(loop);
+      if (this.restless()) this.stirred = now;
+      const rest = now - this.stirred > CALM_AFTER;
+      if (now - this.before >= (rest ? REST_GAP : RUN_GAP)) this.tick(now);
     };
     this.frameId = requestAnimationFrame(loop);
     this.listen();
@@ -429,6 +439,19 @@ export class RunController {
   }
 
   // ---- every frame
+
+  /** Is the reader moving the view, or is it still on its way? */
+  private restless() {
+    const { look, want } = this;
+    return (
+      this.auto ||
+      !!this.hand ||
+      !!this.finish?.closing ||
+      this.el.scroller.scrollTop !== this.at ||
+      Math.abs(this.speed) > 0.05 ||
+      Math.abs(want.yaw - look.yaw) + Math.abs(want.pitch - look.pitch) > 0.001
+    );
+  }
 
   private tick(now: number) {
     const { scroller, canvas } = this.el;

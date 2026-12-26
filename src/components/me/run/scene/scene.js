@@ -367,6 +367,14 @@ export async function createGreenMile(canvas, A, opt = {}) {
     egretD: 80,
     leg: 240,
     beam: 240,
+    // the far end of the route: from the start these are a pixel or two behind the haze and the trees
+    mound: 300,
+    k_flower: 220,
+    k_frond: 330,
+    k_trunk: 330,
+    k_shaft: 330,
+    k_swan: 220,
+    pier: 300,
   };
   const flush = () =>
     Object.entries(pools).forEach(([n, p]) => {
@@ -883,6 +891,8 @@ export async function createGreenMile(canvas, A, opt = {}) {
       put(kind, card, c);
       if (full ?? (Math.abs(x) < 34 && -z < END + 20)) {
         put(k + "L", m, c);
+        // a shrub's leaves reach the ground, so nobody sees its branches
+        if (k === "small" && sy < 1.6) return;
         j.wood.forEach((w, i) => put(k + "W" + i, m));
       }
     };
@@ -1890,7 +1900,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
     });
     return join(g);
   })();
-  pool("pylon", pylon, steel, { cast: true, whole: true });
+  pool("pylon", pylon, steel, { cast: true, block: 60 });
   const PY = [
     [-32, 5.6],
     [64, 5.4],
@@ -4806,10 +4816,14 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       o.userData.v = o.visible;
       o.visible = o.userData.lod === "I";
     });
+    // and small things drop out of it at half the distance
+    const faint = small.filter((o) => o.visible && o.userData.gone > 0.5);
+    faint.forEach((o) => (o.visible = false));
     renderer.setRenderTarget(rt);
     renderer.clear();
     renderer.render(scene, mcam);
     renderer.setRenderTarget(null);
+    faint.forEach((o) => (o.visible = true));
     skip.forEach((o) => (o.visible = o.userData.v));
     lods.forEach((o) => (o.visible = o.userData.v));
   };
@@ -4817,8 +4831,11 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   let ratio = opt.ratio || Math.min(window.devicePixelRatio || 1, 1.5),
     CW = 0,
     CH = 0,
-    slow = 0,
+    slow = 0, // seconds per frame lately
+    late = 0, // share of the last frames that missed their turn
     frames = 0,
+    flag = null,
+    behind = false, // the chip cannot keep up: shadows are redrawn half as often too
     blend = 0,
     time = 0;
   const size = () => {
@@ -4831,6 +4848,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     renderer.setSize(w, h, false);
     composer.setPixelRatio(ratio);
     composer.setSize(w, h);
+    state.ratio = ratio;
   };
   const UP = new T.Vector3(0, 1, 0),
     eye = new T.Vector3(),
@@ -5169,6 +5187,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     });
   }
   function frame(s, v, dt, still, look) {
+    if (flag) lighten();
     const yaw = look ? look.yaw : 0,
       pitch = look ? look.pitch : 0,
       // on the bends of the park bridge the view swings round, as when someone drags it
@@ -5280,7 +5299,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       extra.uEye.value.copy(eye).addScaledVector(f.setY(0).normalize(), 12);
       extra.blade.visible = s > 176 && s < 392;
     }
-    const fresh = still || shade++ % 2 === 0;
+    const fresh = still || shade++ % (behind ? 4 : 2) === 0;
     if (fresh) {
       const f = P(s < 0 ? s : s + 34, 0, dy(s) - 1);
       if (s < 0) {
@@ -5319,9 +5338,10 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     });
     small.forEach((o) => {
       const { center, radius } = o.boundingSphere || o.geometry.boundingSphere;
-      o.visible =
-        Math.hypot(center.x - eye.x, center.z - eye.z) - radius <
+      o.userData.gone =
+        (Math.hypot(center.x - eye.x, center.z - eye.z) - radius) /
         o.userData.far;
+      o.visible = o.userData.gone < 1;
     });
     renderer.info.reset();
     renderer.shadowMap.needsUpdate = fresh;
@@ -5339,16 +5359,106 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     state.calls = renderer.info.render.calls;
     state.tris = renderer.info.render.triangles;
     if (!opt.ratio && !still) {
-      frames++;
-      if (frames > 30) slow = slow * 0.95 + dt * 0.05;
-      // Changing size stalls for a moment, so it waits until the runner stands still, where nobody sees it
-      if (frames > 90 && slow > 0.0202 && ratio > 0.7 && spd < 0.3) {
-        ratio = Math.max(0.7, ratio * 0.82);
-        CW = 0;
-        frames = 0;
-        slow = 0;
+      // Standing still the page asks for fewer frames on purpose, so only the run counts.
+      // A laptop slows its chip down after a while of steady work, so this goes on for the whole run
+      if (spd > 0.3) {
+        frames++;
+        slow = slow ? slow * 0.9 + dt * 0.1 : dt;
+        late = late * 0.98 + (dt > 0.025 ? 0.02 : 0);
       }
+      if (frames > 40 && late > 0.08 && ratio > 0.7) flag = plant();
     }
+  }
+  /** Mark the end of this frame's work for the graphics chip; the next frame looks whether it got there. */
+  const plant = () => {
+    const gl = renderer.getContext(),
+      mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    return mark;
+  };
+  /** The run dropped frames: draw a smaller picture if the chip is the cause. */
+  function lighten() {
+    const gl = renderer.getContext(),
+      done = gl.getSyncParameter(flag, gl.SYNC_STATUS) === gl.SIGNALED;
+    gl.deleteSync(flag);
+    flag = null;
+    // done in time: a browser saving power holds the rate back, and a softer picture would not help that
+    if (!done) {
+      // a big step when far behind, a small one when a few frames are late
+      ratio = Math.max(0.7, ratio * clamp(0.0167 / slow, 0.75, 0.9));
+      // the canvas keeps its size, only the pictures behind it shrink
+      composer.setPixelRatio(ratio);
+      state.ratio = ratio;
+      behind = true;
+      late = 0;
+    }
+    frames = done ? 30 : 0;
+  }
+  const pixel = new Uint8Array(4);
+  /** Wait until the graphics chip has drawn everything, and say when that was. */
+  const wait = () => {
+    const gl = renderer.getContext();
+    renderer.setRenderTarget(null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return performance.now();
+  };
+  /**
+   * three.js draws every shadow with one shared material, and that takes over the picture of whatever it draws.
+   * Which shader it needs then depends on what was drawn just before, so driving the route once cannot find them all:
+   * one was still compiled in the middle of the run. Each kind of object casts here once in every version.
+   */
+  function shadowShaders() {
+    const g = new T.PlaneGeometry(0.01, 0.01),
+      all = new T.Group(),
+      map = new T.Texture(),
+      count = g.attributes.position.count;
+    const skin = g
+      .clone()
+      .setAttribute(
+        "skinIndex",
+        new T.Uint16BufferAttribute(new Uint16Array(count * 4), 4),
+      )
+      .setAttribute(
+        "skinWeight",
+        new T.Float32BufferAttribute(new Float32Array(count * 4).fill(1), 4),
+      );
+    const kinds = [
+      (m) => new T.Mesh(g, m),
+      (m) => new T.InstancedMesh(g, m, 1),
+      (m) => {
+        const x = new T.InstancedMesh(g, m, 1);
+        x.setColorAt(0, new T.Color());
+        return x;
+      },
+      (m) => {
+        const x = new T.SkinnedMesh(skin, m),
+          bone = new T.Bone();
+        x.add(bone);
+        x.bind(new T.Skeleton([bone]));
+        return x;
+      },
+    ];
+    for (const side of [T.FrontSide, T.DoubleSide])
+      for (const picture of [null, map])
+        for (const kind of kinds) {
+          const x = kind(new T.MeshBasicMaterial({ side, map: picture }));
+          x.castShadow = true;
+          x.frustumCulled = false;
+          all.add(x);
+        }
+    all.position.copy(sun.target.position);
+    scene.add(all);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+    scene.remove(all);
+    all.traverse((o) => {
+      o.material?.dispose();
+      o.skeleton?.dispose();
+      if (o.isInstancedMesh) o.dispose();
+    });
+    g.dispose();
+    skin.dispose();
+    map.dispose();
   }
   /** Draw the whole route once, tiny and unseen, so no shader compiles and no picture uploads in the middle of the run. */
   async function rehearse() {
@@ -5372,6 +5482,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         frame(s, 0, 0.016, true, { yaw, pitch: 0 });
       await tick(0.88 + (0.1 * i) / spots.length);
     }
+    shadowShaders();
     ratio = full;
     CW = 0;
     crowd.forEach((k, i) => Object.assign(k, keep[i], { yaw: null }));
@@ -5381,8 +5492,6 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   }
   /** Pick the sharpest picture this computer can draw in time, before anyone sees it. */
   function fit() {
-    const gl = renderer.getContext(),
-      px = new Uint8Array(4);
     const cost = (r) => {
       ratio = r;
       CW = 0;
@@ -5390,9 +5499,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       for (let i = 0; i < 7; i++) {
         const t = performance.now();
         frame(HEAVY, 0, 0, true);
-        renderer.setRenderTarget(null);
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // waits for the GPU
-        if (i > 1) ms.push(performance.now() - t);
+        const done = wait();
+        if (i > 1) ms.push(done - t);
       }
       return ms.sort((a, b) => a - b)[2];
     };
