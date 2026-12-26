@@ -1,8 +1,8 @@
 // The route in numbers: stops, slope, and how far one turn of the wheel carries the runner.
 // Metres count from the MRT Lumphini exit to the lake in Benjakitti.
-// Spaced evenly by scroll, not by metres (a climb takes more scroll per metre), so the words come at a steady beat
-export const STOPS_AT = [0, 102, 184, 290, 403, 518, 605, 715];
-export const ROUTE = STOPS_AT[STOPS_AT.length - 1];
+import { STOPS } from "~/components/me/run/content";
+
+export const ROUTE = 715;
 export const SCROLL = 21.2; // pixels of scroll per metre, on the flat
 
 export const clamp = (v: number, a: number, b: number) =>
@@ -72,6 +72,13 @@ export const pixelsToMetres = (px: number) => {
   }
   return Math.max(0, a + (px - SPENT[a]) / (SPENT[b] - SPENT[a]));
 };
+
+// The opening, the subtitles, two halves of the skills and the contact.
+// Spaced evenly by scroll, not by metres (a climb takes more scroll per metre), so the words come at a steady beat
+const LEGS = STOPS.length + 3;
+export const STOPS_AT = Array.from({ length: LEGS + 1 }, (_, i) =>
+  pixelsToMetres((metresToPixels(ROUTE) * i) / LEGS),
+);
 
 /** The stop closest to metre m. */
 export const nearestStop = (m: number) =>

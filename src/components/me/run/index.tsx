@@ -161,7 +161,8 @@ export default function BangkokRun() {
               </Subtitle>
             ))}
 
-            <SkillsPanel index={LAST - 1} />
+            <SkillsPanel index={LAST - 2} half={0} />
+            <SkillsPanel index={LAST - 1} half={1} />
             <ContactPanel index={LAST} />
           </main>
 

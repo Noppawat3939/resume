@@ -599,7 +599,7 @@ export class RunController {
   private runAlone(dt: number) {
     const el = this.el.scroller;
     const at = pixelsToMetres(el.scrollTop);
-    const nearStop = Math.abs(offStop(nearestStop(at), at)) < 0.16;
+    const nearStop = Math.abs(offStop(nearestStop(at), at)) < 0.26; // as long as the words show in full
     if (Math.abs(this.autoTop - el.scrollTop) > 3) this.autoTop = el.scrollTop;
     // m/s on the flat, slower beside a panel so there is time to read; it stops for a lizard crossing the track
     const wait = this.scene?.blocked() ?? false;
