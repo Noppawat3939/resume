@@ -2,15 +2,18 @@ import { Breath } from "~/components/me/run/breath";
 import type { Finish } from "./finish-card";
 import type { Look, RunScene } from "./scene/scene";
 import {
+  PAUSE,
   ROUTE,
   SCROLL,
   STOPS_AT,
+  WHOLE,
   bangkokNow,
   clamp,
   grade,
   metresToPixels,
   nearestStop,
   offStop,
+  onSteps,
   pixelsToMetres,
 } from "./route";
 
@@ -33,6 +36,8 @@ export type RunEvents = {
   onBreath(on: boolean): void;
   /** the summary at the finish: shown, fading, or gone (null) */
   onFinish(finish: Finish | null): void;
+  /** the lap after the finish has been run to its end, or left again */
+  onLapped(lapped: boolean): void;
 };
 
 const HOLD = 1400 + 3000; // the line draws, then the card stays 3 s
@@ -100,6 +105,7 @@ export class RunController {
   private ran = 0; // metres moved
   private moving = 0; // seconds spent moving
   private armed = false; // started far enough back for the finish to count
+  private lapped = false; // at the end of the lap round the plaza
   private jumpTo: number | null = null; // a button is carrying the view there: that is not running
   private finish: Finish | null = null;
   private fadeFrom = 0; // when the card began to fade
@@ -150,6 +156,8 @@ export class RunController {
   /** Go to a stop. `stepped` is true when that is how the visitor runs (Next stop, with reduced motion); a jump is not a run. */
   goTo(stop: number, stepped = false) {
     this.setAuto(false);
+    // the contact shows at the end of the lap too
+    if (stop === STOPS_AT.length - 1 && this.lapped) return;
     const top = metresToPixels(STOPS_AT[stop]);
     if (!stepped) {
       this.jumpTo = top;
@@ -167,16 +175,37 @@ export class RunController {
     this.events.onAuto(auto);
   }
 
+  /** Past the finish: down the steps and once round the plaza. */
+  runLap() {
+    if (this.auto) return;
+    const el = this.el.scroller;
+    this.closeFinish();
+    if (this.motion.matches) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+      return;
+    }
+    // over the pause at the finish, which moves nothing
+    el.scrollTop = this.autoTop = Math.max(
+      el.scrollTop,
+      metresToPixels(ROUTE) + PAUSE,
+    );
+    this.pace = 0;
+    this.setAuto(true);
+    el.focus({ preventScroll: true }); // the button goes away with the words
+  }
+
   toggleAuto() {
     const el = this.el.scroller;
+    const done = el.scrollTop >= el.scrollHeight - el.clientHeight - 4;
+    if (!this.auto && !done && el.scrollTop >= metresToPixels(ROUTE) - 4)
+      return this.runLap();
     // with reduced motion there is no running by itself: step to the next stop
     if (!this.auto && this.motion.matches) {
       const at = pixelsToMetres(el.scrollTop);
       const next = STOPS_AT.findIndex((stop) => stop > at + 1);
       return this.goTo(next < 0 ? STOPS_AT.length - 1 : next, true);
     }
-    if (!this.auto && el.scrollTop >= el.scrollHeight - el.clientHeight - 4)
-      el.scrollTop = 0;
+    if (!this.auto && done) el.scrollTop = 0;
     this.autoTop = el.scrollTop;
     this.setAuto(!this.auto);
   }
@@ -573,8 +602,12 @@ export class RunController {
       clearTimeout(this.timers.finish);
       this.timers.finish = setTimeout(() => this.closeFinish(), HOLD);
     }
-    if (this.finish && !this.finish.closing && this.pos < ROUTE - 3)
-      this.closeFinish();
+    if (Math.abs(this.pos - ROUTE) > 3) this.closeFinish();
+    const lapped = this.pos > WHOLE - 1;
+    if (lapped !== this.lapped) {
+      this.lapped = lapped;
+      this.events.onLapped(lapped);
+    }
     if (this.finish?.closing && now - this.fadeFrom > FADE) {
       this.finish = null;
       this.events.onFinish(null);
@@ -603,12 +636,18 @@ export class RunController {
     if (Math.abs(this.autoTop - el.scrollTop) > 3) this.autoTop = el.scrollTop;
     // m/s on the flat, slower beside a panel so there is time to read; it stops for a lizard crossing the track
     const wait = this.scene?.blocked() ?? false;
-    const want = wait ? 0 : nearStop ? 3.6 : 6;
+    const want = wait ? 0 : at > ROUTE ? 4.6 : nearStop ? 3.6 : 6;
     this.pace += (want - this.pace) * (1 - Math.exp(-dt * (wait ? 5 : 1.6)));
     this.autoTop += dt * this.pace * SCROLL;
     el.scrollTop = this.autoTop;
+    // the run ends at the finish; the lap is only for those who ask for it
+    const end = metresToPixels(ROUTE);
     if (el.scrollTop >= el.scrollHeight - el.clientHeight - 2)
       this.setAuto(false);
+    else if (this.autoTop >= end && this.autoTop < end + PAUSE - 1) {
+      el.scrollTop = this.autoTop = end;
+      this.setAuto(false);
+    }
   }
 
   /** Words fade in and out in place, like film subtitles, and never two at once. */
@@ -617,8 +656,11 @@ export class RunController {
       const off = offStop(i, m);
       // each card holds for about two thirds of the way to its neighbours, leaving a short stretch with no words in between
       const come = i === 0 ? 1 : clamp((off + 0.34) / 0.08, 0, 1);
+      // the last words step aside for the lap and come back at the end of it
+      const lap =
+        clamp((m - ROUTE - 0.5) / 2, 0, 1) - clamp((m - WHOLE + 4) / 3, 0, 1);
       const go =
-        i === STOPS_AT.length - 1 ? 0 : clamp((off - 0.26) / 0.08, 0, 1);
+        i === STOPS_AT.length - 1 ? lap : clamp((off - 0.26) / 0.08, 0, 1);
       // the last words wait for the summary to go
       const show =
         come * (1 - go) * (i === STOPS_AT.length - 1 ? 1 - this.cover(now) : 1);
@@ -629,14 +671,16 @@ export class RunController {
 
   private showProgress(s: number) {
     const { km, grade: slope } = this.el;
-    km.textContent = (clamp(s, 0, ROUTE) / 1000).toFixed(2);
-    const g = Math.round(grade(s) * 100);
+    km.textContent = (clamp(s, 0, WHOLE) / 1000).toFixed(2);
+    const g = onSteps(s) ? -100 : Math.round(grade(s) * 100);
     if (g !== this.shownSlope) {
       this.shownSlope = g;
       slope.textContent =
-        Math.abs(g) < 2
-          ? "Flat"
-          : `${g > 0 ? "Uphill" : "Downhill"} ${Math.abs(g)}%`;
+        g === -100
+          ? "Down the steps"
+          : Math.abs(g) < 2
+            ? "Flat"
+            : `${g > 0 ? "Uphill" : "Downhill"} ${Math.abs(g)}%`;
     }
   }
 }

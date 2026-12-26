@@ -3,9 +3,10 @@
 // side and a lawn that bulges into the lake on the other. A white bridge goes out to a round plaza with a stage and a fountain, and the
 // towers of Ratchada Road stand on the far shore. t is metres from where the skywalk ends and u is metres to the right.
 import * as T from "three";
+import { SKYWALK_END } from "./lap.js";
 import { dy, hd, px, ss } from "./path.js";
 
-export const TIP = 496.5; // the skywalk ends here, a few steps past the last stop
+export const TIP = SKYWALK_END; // a few steps past the last stop
 const DECK = 1.05, // height of the land and of the plaza above the water
   RADIUS = 28,
   CENTRE = 64, // metres from the end of the skywalk to the middle of the plaza

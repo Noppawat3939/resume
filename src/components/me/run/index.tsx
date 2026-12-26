@@ -8,7 +8,7 @@ import { Music, type Track } from "~/components/me/run/music";
 import ContactPanel from "./contact-panel";
 import FinishCard, { type Finish } from "./finish-card";
 import { STOPS } from "./content";
-import { ROUTE, STOPS_AT, metresToPixels } from "./route";
+import { STOPS_AT, WHOLE, metresToPixels } from "./route";
 import { RunController, type RunElements } from "./run-controller";
 import SkillsPanel from "./skills-panel";
 import { Subtitle, TitleCard, button, heading } from "./ui";
@@ -26,6 +26,7 @@ export default function BangkokRun() {
   const [breath, setBreath] = useState(true); // heard only while `eyes`
   const loading = status === "Loading the run";
   const [calm, setCalm] = useState(false);
+  const [lapped, setLapped] = useState(false); // at the end of the lap round the plaza
   const [finish, setFinish] = useState<Finish | null>(null);
   const music = useRef<Music | null>(null);
   const [sound, setSound] = useState(false);
@@ -47,6 +48,7 @@ export default function BangkokRun() {
       onEyes: setEyes,
       onBreath: setBreath,
       onFinish: setFinish,
+      onLapped: setLapped,
     });
     run.current = c;
     // a track is picked at random on every load; it starts only when the button is pressed
@@ -80,7 +82,7 @@ export default function BangkokRun() {
     >
       <div
         style={{
-          height: `calc(${Math.round(metresToPixels(ROUTE))}px + 100dvh)`,
+          height: `calc(${Math.round(metresToPixels(WHOLE))}px + 100dvh)`,
         }}
       >
         <div className="sticky top-0 h-dvh overflow-hidden">
@@ -163,7 +165,10 @@ export default function BangkokRun() {
 
             <SkillsPanel index={LAST - 2} half={0} />
             <SkillsPanel index={LAST - 1} half={1} />
-            <ContactPanel index={LAST} />
+            <ContactPanel
+              index={LAST}
+              onLap={lapped ? null : () => run.current?.runLap()}
+            />
           </main>
 
           <header className="pointer-events-none absolute inset-x-0 top-3 flex items-center justify-between gap-3 px-[clamp(16px,3.1vw,40px)]">

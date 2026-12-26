@@ -53,7 +53,7 @@ Dates and positions of the companies come from the work experience above.
 12. **Keeping it running** (Remobie) / I trace production incidents in CloudWatch and drive the fixes. AI helps me clarify requirements, check plans, and write unit tests.
 13. **Skills** (first half of the CV list)
 14. **Tools** (second half of the CV list)
-15. **Let’s talk.**
+15. **Let’s talk.** / Buttons: Copy my email, Full CV, and **Run a lap** (optional: down the steps and once round the fountain plaza, with no subtitles; "Let’s talk." comes back at the end)
 
 ### Hero
 

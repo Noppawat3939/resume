@@ -6,7 +6,13 @@ import { Subtitle, button } from "./ui";
 const link =
   "inline-flex min-h-11 items-center font-medium text-white hover:text-[#ffb27a]";
 
-export default function ContactPanel({ index }: { index: number }) {
+type Props = {
+  index: number;
+  /** run on round the plaza; null at the end of that lap */
+  onLap: (() => void) | null;
+};
+
+export default function ContactPanel({ index, onLap }: Props) {
   const [label, setLabel] = useState("Copy my email");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -43,6 +49,11 @@ export default function ContactPanel({ index }: { index: number }) {
         <Link href="/" className={button.quiet}>
           Full CV
         </Link>
+        {onLap && (
+          <button type="button" onClick={onLap} className={button.quiet}>
+            Run a lap
+          </button>
+        )}
       </div>
       <div className="flex flex-wrap justify-center gap-x-[22px]">
         <a className={link} href={header.mail_to}>

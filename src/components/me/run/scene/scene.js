@@ -15,6 +15,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { FRONT_POND, FRONT_ROADS, buildFront } from "./front.js";
 import { buildArrivals } from "./arrivals.js";
 import { TIP, buildLake } from "./lake.js";
+import { STEPS, lapAt } from "./lap.js";
 import { buildResting } from "./resting.js";
 import { buildDogs } from "./dogs.js";
 import { buildMonitors } from "./monitor.js";
@@ -5008,6 +5009,22 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     composer.setSize(w, h);
     state.ratio = ratio;
   };
+  // The runner's own way: the path as far as the end of the skywalk, then the lap (lap.js). Everyone else stays on the path.
+  const wayAt = (s, lat, y) => {
+      if (s <= TIP) return P(s, lat, y);
+      const [u, t, h] = lapAt(s - TIP);
+      return lakeside.place(
+        [u + lat * Math.cos(h), t - lat * Math.sin(h)],
+        y,
+        new T.Vector3(),
+      );
+    },
+    wayTurn = (s) => (s <= TIP ? hd(s) : hd(TIP) - lapAt(s - TIP)[2]),
+    wayUp = (s) => {
+      if (s <= TIP) return dy(s);
+      const [u, t] = lapAt(s - TIP);
+      return lakeside.height(u, t);
+    };
   const UP = new T.Vector3(0, 1, 0),
     eye = new T.Vector3(),
     aim = new T.Vector3();
@@ -5025,7 +5042,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   // some walkers the other way round, and Messi passes wide on the right. They change sides where nothing is planted.
   // from halfway down the ramp, so there is time to move over before the planter starts
   const onTrack = (q) => q > T0 - 20 && q < T1;
-  const ownLane = (s) => (onTrack(s) ? 1 : -0.75);
+  const ownLane = (s) => (onTrack(s) ? 1 : s > TIP ? 0 : -0.75);
   const laneOf = (k, q) =>
     !onTrack(q)
       ? k.lane
@@ -5127,8 +5144,22 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     }
     return true;
   }
-  function people(s, v, dt, still, wide) {
-    const jump = still || Math.abs(s - self.s) > 2;
+  const STOP = 495; // the last stop: the crowd carries on as if the run stood here while it goes round the plaza
+  const me = { u: 0, t: 0, vu: 0, vt: 0 };
+  /** Where the run is by the lake, for those who have to make room. */
+  const lapping = (r, v) => {
+    if (r < TIP - 4) return null;
+    const l = r - TIP,
+      [u, t, h] = l > 0 ? lapAt(l) : [0, l, 0];
+    me.u = u + self.lat * Math.cos(h);
+    me.t = t - self.lat * Math.sin(h);
+    me.vu = v * Math.sin(h);
+    me.vt = v * Math.cos(h);
+    return me;
+  };
+  function people(r, v, dt, still, wide) {
+    const s = Math.min(r, STOP),
+      jump = still || Math.abs(r - self.s) > 2;
     // before near is emptied: seen may be the same list
     const turning = branch.update(
       s,
@@ -5154,7 +5185,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       self,
       camera.aspect < 0.9,
     );
-    arrivals.update(s, dt, still, jump, wide, AHEAD, BACK);
+    arrivals.update(s, dt, still, jump, wide, AHEAD, BACK, lapping(r, v));
     crowd.forEach((k) => {
       if (k.trip) return;
       if (k.x) {
@@ -5197,8 +5228,8 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         ? near.concat(bits, turning, boxes)
         : near;
     // after a jump (the view changes all at once) the run lands on its own side of the planter straight away
-    self.hop = still || Math.abs(s - self.s) > 2;
-    self.s = s;
+    self.hop = still || Math.abs(r - self.s) > 2;
+    self.s = r;
     self.v = v;
     const pace = Math.abs(v);
     if (pace > 0.05 || self.hop)
@@ -5206,13 +5237,13 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         self,
         steer(
           null,
-          s,
+          r,
           v,
           self.lat,
-          ownLane(s),
+          ownLane(r),
           1.12,
           seen,
-          self.hop ? ownLane(s) : self.lat,
+          self.hop ? ownLane(r) : self.lat,
         ),
         pace,
         dt,
@@ -5221,7 +5252,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     else self.slip *= Math.exp(-dt * 9);
     const all = [
       ...seen,
-      { s, lat: self.lat, v, gap: 1.08 },
+      { s: r, lat: self.lat, v, gap: 1.08 },
       { ...lens, v, gap: 0.95 },
     ];
     near.forEach((o) => {
@@ -5239,10 +5270,10 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     // a last word for sudden moves: whoever would touch steps aside at once
     near.forEach((o) => {
       const k = o.k,
-        ds = Math.abs(k.q - s),
+        ds = Math.abs(k.q - r),
         dl = k.lat - self.lat;
       if (ds < 0.85 && Math.abs(dl) < 0.78) {
-        const [lo, hi] = room(s, self.lat),
+        const [lo, hi] = room(r, self.lat),
           q = dl < 0 ? -1 : 1,
           to = self.lat + q * 0.78,
           give = to < lo - 0.15 || to > hi + 0.15 ? 0 : 1;
@@ -5314,8 +5345,10 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     const yaw = look ? look.yaw : 0,
       pitch = look ? look.pitch : 0,
       // on the bends of the park bridge the view swings round, as when someone drags it
-      wide = Math.abs(yaw) > 0.35 || Math.abs(hd(s)) > 0.3,
-      hill = dy(s + 0.8) - dy(s - 0.8),
+      wide = Math.abs(yaw) > 0.35 || Math.abs(wayTurn(s)) > 0.3,
+      l = s - TIP, // metres into the lap
+      steps = l > STEPS[0] - 0.4 && l < STEPS[1] + 0.4,
+      hill = wayUp(s + 0.8) - wayUp(s - 0.8),
       slope = hill / 1.6;
     size();
     time += dt;
@@ -5327,23 +5360,23 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     camera.updateProjectionMatrix();
     people(s, v, dt, still, wide);
     const lat = self.lat,
-      back = tall ? 5.2 : 4.7,
+      back = (tall ? 5.2 : 4.7) + 1.5 * ss(TIP + 160, TIP + 171, s), // further off at the end of the lap
       spd = Math.abs(v),
       want = clamp((spd - 0.15) / 1.4, 0, 1);
     blend += (want - blend) * Math.min(1, dt * 9);
     if (still) blend = spd > 0.01 ? 1 : 0;
     const heading = v < 0 ? -1 : 1,
-      reach = clamp(1 - slope * heading * 2.2, 0.76, 1.08); // shorter, quicker steps up a climb
+      reach = steps ? 0.76 : clamp(1 - slope * heading * 2.2, 0.76, 1.08); // shorter, quicker steps up a climb
     aRun.setEffectiveWeight(blend * Math.min(1, reach));
     aIdle.setEffectiveWeight(1 - blend * Math.min(1, reach));
     aRun.timeScale = Math.min(spd / (3.06 * reach), 2.1);
     mix.update(dt);
-    runner.position.copy(P(s, lat, dy(s))); // scrolling back turns the runner round instead of running in reverse
+    runner.position.copy(wayAt(s, lat, wayUp(s))); // scrolling back turns the runner round instead of running in reverse
     self.rest = spd > 0.35 ? 0 : self.rest + dt;
     if (v < -0.35 && !still) self.turn = 0;
     else if (v > 0.35 || self.rest > 0.7 || still) self.turn = Math.PI;
     const drift = Math.atan(self.slip / Math.max(spd, 1)) * 0.85,
-      face = hd(s) + self.turn - (self.turn ? drift : -drift);
+      face = wayTurn(s) + self.turn - (self.turn ? drift : -drift);
     self.yaw = still ? face : swing(self.yaw, face, 1 - Math.exp(-dt * 7));
     runner.rotation.set(
       blend * clamp(slope * heading * 1.1, -0.05, 0.14) -
@@ -5363,17 +5396,23 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         ? own
         : lens.lat + (to - lens.lat) * (1 - Math.exp(-dt * (2.4 + spd * 0.12)));
     }
-    const bob = still
+    const down = ss(1, 6, l) * (1 - ss(9, 15, l)), // on the steps
+      bob = still
         ? 0
         : Math.sin(aRun.time * ((2 * Math.PI) / clips.run.duration) * 2) *
           (0.012 + Math.abs(slope) * 0.1) *
           blend,
       c = s - back;
     eye.copy(
-      P(
+      wayAt(
         c,
         lens.lat,
-        dy(c) + 1.78 + bob + (still ? 0 : Math.sin(time * 0.7) * 0.012),
+        wayUp(c) +
+          1.78 +
+          // lower behind the runner on the steps, and up at the end of the lap to see over the stage
+          (l > 0 ? 0.75 * ss(158, 171, l) - 0.6 * down : 0) +
+          bob +
+          (still ? 0 : Math.sin(time * 0.7) * 0.012),
       ),
     );
     // look less far ahead where the path bends, so the runner stays in the picture
@@ -5393,13 +5432,35 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           1.1 * ss(462, 488, s), // down a little at the end, to take in the path and the lawn
       ),
     );
+    // on the lap: down the steps, then into the bend with the stage on the left, and up to the fountain at the end
+    const lap = ss(-1, 9, l),
+      ring = ss(36, 48, l) * (1 - ss(156, 168, l));
+    if (lap) {
+      const f = 13 - 6 * ring - 7 * down;
+      aim.lerp(
+        wayAt(
+          s + f,
+          lens.lat * 0.3 +
+            0.87 -
+            1.9 * ring +
+            (still ? 0 : Math.sin(time * 0.43) * 0.05),
+          wayUp(s + f) +
+            1.78 +
+            (((tall ? 3.9 : 2.3) - 1.78) * (f + back)) / (13 + back) -
+            0.8 * down -
+            0.5 * ss(158, 171, l),
+        ),
+        lap,
+      );
+    }
     camera.position.copy(eye);
     camera.up.set(0, 1, 0);
     camera.lookAt(aim);
     camera.updateMatrixWorld();
-    if (tall && !eyes) {
+    if ((tall || lap) && !eyes) {
       const n = runner.position.clone().project(camera).x,
-        o = n - clamp(n, -0.5, 0.5);
+        side = lap ? 0.4 : 0.5,
+        o = n - clamp(n, -side, side);
       if (o) {
         aim.addScaledVector(
           new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0),
@@ -5423,13 +5484,17 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
           : (head.getWorldPosition(aim).y - runner.position.y - HEAD) *
             Math.min(1, 1.3 / Math.max(aRun.timeScale, 0.1));
       eye.copy(
-        P(
+        wayAt(
           s + 0.12,
           lat + lean * 0.018,
-          dy(s) + 1.66 + clamp(rise, -0.08, 0.14),
+          wayUp(s) + 1.66 + clamp(rise, -0.08, 0.14),
         ),
       );
       aim.copy(P(s + 13, lat * 0.6, dy(s + 13) + 1.12));
+      if (lap) {
+        const f = 13 - 5 * ring;
+        aim.lerp(wayAt(s + f, lat * 0.6 - ring, wayUp(s + f) + 1.12), lap);
+      }
       camera.position.copy(eye);
       camera.lookAt(aim);
       camera.rotateZ(lean * 0.006);
@@ -5448,13 +5513,15 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     }
     const fresh = still || shade++ % (behind ? 4 : 2) === 0;
     if (fresh) {
-      const f = P(s < 0 ? s : s + 34, 0, dy(s) - 1);
-      if (s < 0) {
-        f.x -= Math.sin(hd(s)) * 34;
-        f.z -= Math.cos(hd(s)) * 34;
+      // where the way bends, straight ahead of the runner rather than further along it
+      const bends = s < 0 || l > 0,
+        f = bends ? wayAt(s, 0, wayUp(s) - 1) : P(s + 34, 0, dy(s) - 1);
+      if (bends) {
+        f.x -= Math.sin(wayTurn(s)) * 34;
+        f.z -= Math.cos(wayTurn(s)) * 34;
       }
       if (yaw) {
-        const e = P(c, 0, dy(s) - 1);
+        const e = wayAt(c, 0, wayUp(s) - 1);
         f.sub(e).applyAxisAngle(UP, yaw).add(e);
       }
       // in half-metre steps on every axis, so shadow edges hold still on a slope too
@@ -5470,7 +5537,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     grade.uniforms.uT.value = still ? 0.3 : time % 10;
     grade.uniforms.uBlur.value = still ? 0 : clamp((spd - 3) / 16, 0, 1) * 0.1;
     // Trees are cards beyond a distance, and small things are left out where they would be thinner than a pixel
-    const [gx, gz] = at(s),
+    const { x: gx, z: gz } = wayAt(s, 0, 0),
       gs = -gz,
       gap = (v, [a, b]) => Math.max(a - v, v - b, 0);
     const full = ({ x, z }) =>
@@ -5635,6 +5702,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     // every 40 m, and the one short stretch with a shader of its own
     const spots = [348];
     for (let s = -LEAD; s <= END; s += 40) spots.push(s);
+    for (const l of [12, 45, 75, 105, 135, 168]) spots.push(TIP + l);
     for (const [i, s] of spots.entries()) {
       for (const yaw of [0, Math.PI])
         frame(s, 0, 0.016, true, { yaw, pitch: 0 });

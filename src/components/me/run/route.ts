@@ -1,8 +1,15 @@
 // The route in numbers: stops, slope, and how far one turn of the wheel carries the runner.
 // Metres count from the MRT Lumphini exit to the lake in Benjakitti.
 import { STOPS } from "~/components/me/run/content";
+import { LAP, SKYWALK_END, STEPS } from "~/components/me/run/scene/lap.js";
+import { LEAD } from "~/components/me/run/scene/path.js";
 
 export const ROUTE = 715;
+// After the last stop the run can go on, if the reader wants to: down the steps and once round the plaza (scene/lap.js)
+const TIP = LEAD + SKYWALK_END;
+export const WHOLE = TIP + LAP;
+// Scroll that goes by at the last stop before the lap starts, so nobody runs past the contact by accident
+export const PAUSE = 700;
 export const SCROLL = 21.2; // pixels of scroll per metre, on the flat
 
 export const clamp = (v: number, a: number, b: number) =>
@@ -33,7 +40,11 @@ const height = (m: number) =>
   7.1 * ease(336, 436, m) +
   3.9 * ease(558, 612, m);
 
-export const grade = (s: number) => height(s + 0.5) - height(s - 0.5);
+/** Is metre m on the steps down to the lake? */
+export const onSteps = (m: number) => m > TIP + STEPS[0] && m < TIP + STEPS[1];
+
+export const grade = (s: number) =>
+  onSteps(s) ? -0.1 : height(s + 0.5) - height(s - 0.5);
 
 /**
  * Energy a runner spends per metre on a slope, against flat ground (Minetti et al., 2002).
@@ -53,24 +64,31 @@ export const cost = (g: number) => {
 
 // SPENT[s] = scroll pixels used to reach metre s: the same effort buys less distance uphill
 const SPENT = [0];
-for (let s = 0; s < ROUTE; s++)
-  SPENT.push(SPENT[s] + cost(grade(s + 0.5)) * SCROLL);
+const care = (m: number) => {
+  if (m < ROUTE) return cost(grade(m));
+  if (onSteps(m)) return 1.9; // one step at a time
+  return m > WHOLE - 14 ? 1.5 : 1.15; // a tight bend at the end, and time for the view on the lap
+};
+for (let s = 0; s < WHOLE; s++) SPENT.push(SPENT[s] + care(s + 0.5) * SCROLL);
 
 export const metresToPixels = (s: number) => {
-  const i = clamp(Math.floor(s), 0, ROUTE - 1);
-  return SPENT[i] + (SPENT[i + 1] - SPENT[i]) * (s - i);
+  const i = clamp(Math.floor(s), 0, SPENT.length - 2);
+  return (
+    SPENT[i] + (SPENT[i + 1] - SPENT[i]) * (s - i) + (s > ROUTE ? PAUSE : 0)
+  );
 };
 
-export const pixelsToMetres = (px: number) => {
-  if (px >= SPENT[ROUTE]) return ROUTE;
+export const pixelsToMetres = (scrolled: number) => {
+  const end = SPENT[ROUTE];
+  const px = scrolled > end ? Math.max(end, scrolled - PAUSE) : scrolled;
   let a = 0;
-  let b = ROUTE;
+  let b = SPENT.length - 1;
   while (b - a > 1) {
     const m = (a + b) >> 1;
     if (SPENT[m] <= px) a = m;
     else b = m;
   }
-  return Math.max(0, a + (px - SPENT[a]) / (SPENT[b] - SPENT[a]));
+  return clamp(a + (px - SPENT[a]) / (SPENT[b] - SPENT[a]), 0, WHOLE);
 };
 
 // The opening, the subtitles, two halves of the skills and the contact.

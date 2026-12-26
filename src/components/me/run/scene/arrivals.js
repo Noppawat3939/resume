@@ -11,7 +11,7 @@ const ZONE = 384, // from here on the end of the skywalk is within sight of the 
   REACH = 74, // how far along the loop, both ways, people come and go
   UP = -1.8, // the side of the steps people climb on
   SPOTS = [
-    [1.2, 9.5],
+    [2.1, 9.5],
     [-4, 9.4],
   ]; // where people stretch on the terrace
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -32,7 +32,8 @@ const NEXT = {
 
 export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
   const { loop, height, place, sits } = lakeside;
-  const bend = hd(TIP);
+  const bend = hd(TIP),
+    MIDDLE = loop(0, 0)[1];
 
   // ---- a sitting pose for each body, worked out while it still stands as it was made
   const a = new T.Vector3(),
@@ -307,7 +308,36 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
   const plan = (k) => {
     const r = Math.random();
     k.trip.plan =
-      r < 0.42 ? "up" : r < 0.64 ? "stretch" : r < 0.8 ? "sit" : "pass";
+      r < 0.38
+        ? "up"
+        : r < 0.58
+          ? "stretch"
+          : r < 0.72
+            ? "sit"
+            : r < 0.9
+              ? "lap"
+              : "pass";
+  };
+  /** Off the loop, over the bridge, once round the plaza outside the run's own line, and back to the loop. */
+  const round = (o) => {
+    const pts = [
+      loop(o.a, o.o * o.dir),
+      loop(o.a + o.dir * 1.6, o.o * o.dir),
+      ...(o.dir > 0
+        ? [
+            [-4, 16.6],
+            [-0.2, 17.9],
+          ]
+        : [[3.8, 16.4]]),
+      [1.8, 20.8],
+      [1.9, 26],
+      [1.9, 34],
+    ];
+    for (let w = 0.3; w < Math.PI * 2 - 0.2; w += 0.28)
+      pts.push([Math.sin(w) * 22.4, 64 - Math.cos(w) * 22.4]);
+    pts.push([-1.9, 34], [-1.9, 26], [-1.5, 21], [0.8, 18], [4.5, 16.4]);
+    pts.push(loop(9, o.o), loop(11, o.o));
+    return pts;
   };
   const rest = (k, mode, n) => {
     const o = k.trip,
@@ -338,6 +368,12 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
       o.a = [-46, 40, -22, 62, -64, 22, 52, -34, 12, -56, 30][homes++ % 11];
       o.sp = k.v;
       plan(k);
+      if (homes % 4 === 1) {
+        // already on the way round the plaza
+        o.a = -9 * o.dir;
+        go(k, round(o), "loop", { end: 11, lap: true });
+        o.d = o.way.len * rand(0.25, 0.75);
+      }
     }
   };
   /** Off the loop and unseen: come back on it from one end or the other when nobody is looking there. */
@@ -393,6 +429,7 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
 
   // ---- each frame
   const boxes = [];
+  let run = null; // the runner, once near the steps or past them
   let last = 0, // where and how long ago someone was last sent back to the path
     pause = 0;
   /** Would they walk into someone if they went on, though not if they waited? */
@@ -417,6 +454,15 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
         off = Math.min(off, Math.hypot(x - o.u, y - o.t));
       }
     }
+    if (run)
+      for (let i = 0; i < 5; i++) {
+        const w = i * 0.3,
+          x = run.u + run.vu * w,
+          y = run.t + run.vt * w,
+          [u, t] = along(o.way, o.d + Math.max(o.sp, 1) * w);
+        on = Math.min(on, Math.hypot(x - u, y - t));
+        off = Math.min(off, Math.hypot(x - o.u, y - o.t));
+      }
     return on < 0.85 && off > on + 0.05;
   };
   const step = (k, s, dt) => {
@@ -434,6 +480,18 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
       o.sp += clamp(to - o.sp, -4 * dt, 1.6 * dt);
       const from = o.a;
       o.a += o.sp * o.dir * dt;
+      // the runner crosses the loop, or stands on it: pass on whichever side there is room
+      let aside = 0;
+      if (run && Math.abs(run.u - o.a) < 8) {
+        const own = o.o * o.dir,
+          w = Math.min(1.5, Math.abs(run.u - o.a) / Math.max(o.sp, 1)),
+          y = run.t + run.vt * w - MIDDLE;
+        if (Math.abs(y) < 4 && Math.abs(y - own) < 1.25) {
+          const [lo, hi] = [y - 1.25, y + 1.25];
+          aside = (hi > 2.8 || (lo > -2.8 && own < y) ? lo : hi) - own;
+        }
+      }
+      o.off = (o.off || 0) + clamp(aside - (o.off || 0), -1.6 * dt, 1.6 * dt);
       const past = (x) => (from - x) * o.dir < 0 && (o.a - x) * o.dir >= 0;
       if (o.plan === "up" && past(-9 * o.dir)) {
         const pts = wayUp(o),
@@ -453,6 +511,12 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
             "stretch",
             { spot: n },
           );
+      } else if (
+        o.plan === "lap" &&
+        past(-9 * o.dir) &&
+        crowd.filter((c) => c.trip?.lap).length < 3
+      ) {
+        go(k, round(o), "loop", { end: 11, lap: true });
       } else if (o.plan === "sit" && o.dir < 0 && past(-4)) {
         const n = pickFree("seat", sits.length);
         if (n >= 0)
@@ -503,6 +567,7 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
           o.a = o.end;
           o.dir = 1;
           o.then = null;
+          o.lap = false;
           o.plan = "pass";
         } else if (o.then === "join") {
           // on the skywalk now, one of the crowd again
@@ -544,7 +609,8 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
   };
   const show = (k, dt, still, jump) => {
     const o = k.trip;
-    if (o.mode === "loop") [o.u, o.t, o.h] = loop(o.a, o.o * o.dir);
+    if (o.mode === "loop")
+      [o.u, o.t, o.h] = loop(o.a, o.o * o.dir + (o.off || 0));
     else if (o.mode === "path") {
       const [u, t, h] = along(o.way, o.d);
       o.u = u;
@@ -558,7 +624,19 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
         ? to
         : k.yaw +
           clamp(wrap(to - k.yaw) * (1 - Math.exp(-dt * 6)), -4 * dt, 4 * dt);
-    place([o.u, o.t], height(o.u, o.t), k.g.position);
+    // nobody runs through the runner: close by, the way bends round them
+    let { u, t } = o;
+    if (run && (o.mode === "loop" || o.mode === "path")) {
+      const du = u - run.u,
+        dt2 = t - run.t,
+        d = Math.hypot(du, dt2) || 0.01;
+      if (d < 2) {
+        const by = (0.8 + d * 0.6) / d;
+        u = run.u + du * by;
+        t = run.t + dt2 * by;
+      }
+    }
+    place([u, t], height(u, t), k.g.position);
     k.g.rotation.set(0, k.yaw, 0);
     k.g.visible = jump || inView(k.g.position, 3);
     const off = k.g.position.distanceTo(camera.position),
@@ -582,7 +660,8 @@ export function buildArrivals({ crowd, clips, LOOKS, lakeside, camera }) {
   return {
     boxes,
     /** Before the rest of the crowd moves. `ahead`: how far in front of the run people are drawn. */
-    update(s, dt, still, jump, wide, ahead, behind) {
+    update(s, dt, still, jump, wide, ahead, behind, runner) {
+      run = runner;
       boxes.length = 0;
       if (s < ZONE - 8) {
         homes = 0;
