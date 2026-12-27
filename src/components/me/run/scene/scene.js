@@ -2879,30 +2879,9 @@ export async function createGreenMile(canvas, A, opt = {}) {
     south(19, 720, 30, 102, 22, 0, "#6ea6cf");
     south(20.6, 722, 8, 104, 23, 1, "#f1f1ee");
     south(23, 640, 44, 38, 22, 1, "#e6e3da");
-    // One Bangkok
-    south(27.2, 455, 44, 58, 34, 1, "#8b9196");
-    south(36, 520, 190, 30, 70, 0, "#4c5a66");
-    [
-      [30, 560, 42, 214, "#34475a"],
-      [33.6, 610, 38, 188, "#3d5163"],
-      [37.6, 545, 62, 176, "#2f4256"],
-      [41.8, 600, 40, 236, "#3a4f63"],
-      [45.6, 550, 44, 168, "#41566a"],
-    ].forEach(([a, d, w, h, c]) => {
-      const [x, s] = south(a, d, w, h, w * 0.72, 0, c);
-      put(
-        "tower",
-        W(x, h, -s, {
-          ry: (-a / 57.3) * 0.6,
-          sx: w * 0.46,
-          sy: 7,
-          sz: w * 0.7,
-        }),
-        new T.Color(c),
-        [0, 4, 0, 0],
-      );
-      put("beacon", W(x, h + 9, -s, { sx: 0.8, sy: 0.8, sz: 0.8 }));
-    });
+    // One Bangkok stood here; it is by the junction outside the MRT now (lumphini.js). The numbers it drew are drawn still, so
+    // nothing after it moves
+    for (let i = 0; i < 7; i++) R();
     // Silom and Sathorn behind, one of them with a lit pyramid
     for (let i = 0; i < 17; i++) {
       const a = 48 + i * 2.6 + rr(-0.8, 0.8),
@@ -3567,8 +3546,10 @@ export async function createGreenMile(canvas, A, opt = {}) {
             let at = rr(0, 12);
             at < SPAN - 14;
             at += rr(9, 26) * (weekend ? 2 : 1)
-          )
+          ) {
             car(road, dir, v, at, -(f.s + dir * a) + rr(-0.2, 0.2));
+            if (f.rise && !i) list[list.length - 1].up = true; // the inside lane goes over the flyover
+          }
         });
       // the car park by Wireless Road is a dog park now: its cars are still drawn, so the random sequence after them is as it was, then left out
       const lot = { s: f.s, show: 200, span: SPAN },
@@ -3645,7 +3626,7 @@ export async function createGreenMile(canvas, A, opt = {}) {
         const i = m.count++,
           M4 = rot[c.dir > 0 ? 0 : 1];
         M4.elements[12] = x;
-        M4.elements[13] = 0.41;
+        M4.elements[13] = 0.41 + (c.up ? c.road.rise(x) : 0);
         M4.elements[14] = z;
         M4.toArray(m.instanceMatrix.array, i * 16);
         const a = m.geometry.attributes.aP.array,
