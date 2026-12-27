@@ -27,5 +27,7 @@ export function createGreenMile(
     /** Saturday or Sunday in Bangkok: about half the traffic */
     weekend?: boolean;
     onProgress?: (part: number) => void;
+    /** The first picture has just been drawn on the canvas, while the rest of the scene is still getting ready. Copy it now: it is gone once anything else is drawn */
+    onShow?: () => void;
   },
 ): Promise<RunScene>;

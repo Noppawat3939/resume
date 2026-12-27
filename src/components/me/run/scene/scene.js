@@ -4991,6 +4991,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     late = 0, // share of the last frames that missed their turn
     frames = 0,
     flag = null,
+    dry = false, // frame() sets everything up and draws nothing: to find out what the first picture needs
     eyes = false, // seen through the runner's own eyes
     turned = false, // in My view and facing back along the way
     behind = false, // the chip cannot keep up: shadows are redrawn half as often too
@@ -5596,6 +5597,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
       o.visible = o.userData.gone < 1;
     });
     place();
+    if (dry) return;
     renderer.info.reset();
     renderer.shadowMap.needsUpdate = fresh;
     // the mirror and the shadows take turns, so no frame has to pay for both
@@ -5717,48 +5719,112 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     skin.dispose();
     map.dispose();
   }
+  /** What the first picture draws: everything shown from the start, facing ahead, that falls in view. */
+  function firstView() {
+    dry = true;
+    frame(-LEAD, 0, 0.016, true);
+    dry = false;
+    camera.updateMatrixWorld();
+    const view = new T.Frustum().setFromProjectionMatrix(
+        new T.Matrix4().multiplyMatrices(
+          camera.projectionMatrix,
+          camera.matrixWorldInverse,
+        ),
+      ),
+      out = new Set();
+    scene.traverseVisible((o) => {
+      if (!(o.isMesh || o.isPoints || o.isLine)) return;
+      let inView = true;
+      try {
+        inView = !o.frustumCulled || view.intersectsObject(o);
+      } catch {
+        // no bounds to test: count it in
+      }
+      if (inView) out.add(o);
+    });
+    return out;
+  }
   /**
-   * Get every shader ready before the rehearsal, without holding up the page. In Safari, the first time a device sees
-   * them, drawing the first frame used to freeze the page for over 20 seconds at 92% (on an M2; longer on a phone):
-   * each shader was compiled when first drawn, one after another, and then Safari built what it needs to draw with it.
-   * Here they are all asked for at once, so the graphics chip compiles them side by side while the page waits on a
-   * timer (KHR_parallel_shader_compile; browsers without it report them ready at once). Then one object for each is
-   * drawn into a tiny picture like the real one, a few at a time, so the rest of that work is done in small steps.
+   * Get every shader ready without holding up the page. In Safari, the first time a device sees them, drawing the first
+   * frame used to freeze the page for over 20 seconds at 92% (on an M2; longer on a phone): each shader was compiled when
+   * first drawn, one after another, and then Safari built what it needs to draw with it. Here they are all asked for at
+   * once, so the graphics chip compiles them side by side while the page waits on a timer (KHR_parallel_shader_compile;
+   * browsers without it report them ready at once). Then one object for each is drawn into a tiny picture like the real
+   * one, a few at a time, so the rest of that work is done in small steps.
+   * Those of the first picture are asked for first, so it can be shown while the rest are still on their way:
+   * returns the shaders still to wait for, and one object to draw with each.
    */
-  async function prepare() {
+  async function prepare(soon) {
     const all = [];
     scene.traverse((o) => (o.isMesh || o.isPoints || o.isLine) && all.push(o));
-    const first = new Map(); // each shader, and the first object to use it
+    all.sort((a, b) => (soon.has(b) ? 1 : 0) - (soon.has(a) ? 1 : 0));
+    const first = new Map(), // each shader, and the first object to use it
+      now = new Set(); // the shaders the first picture needs
     // the run is drawn into the composer's picture, never straight to the screen, and that changes the shaders
     renderer.setRenderTarget(composer.renderTarget1);
     for (const o of all)
       renderer.compile(o, camera, scene).forEach((m) => {
         const p = renderer.properties.get(m).currentProgram;
-        if (p && !first.has(p)) first.set(p, o);
+        if (!p) return;
+        if (!first.has(p)) first.set(p, o);
+        if (soon.has(o)) now.add(p);
       });
+    // and the passes that finish the picture (glow, colour), which the first picture needs too: only waited for, as they
+    // are not drawn on their own
+    const flat = new T.Scene(),
+      quad = new T.PlaneGeometry(2, 2);
+    for (const pass of [...composer.passes, composer.copyPass])
+      for (const v of Object.values(pass || {}))
+        for (const m of [v].flat())
+          if (m?.isMaterial) {
+            const q = new T.Mesh(quad, m);
+            q.frustumCulled = false;
+            flat.add(q);
+          }
+    renderer.compile(flat, camera).forEach((m) => {
+      const p = renderer.properties.get(m).currentProgram;
+      if (p && !first.has(p)) {
+        first.set(p, null);
+        now.add(p);
+      }
+    });
+    quad.dispose();
     renderer.setRenderTarget(null);
-    const wait = new Set(first.keys()),
-      total = wait.size;
-    while (wait.size) {
-      wait.forEach((p) => p.isReady() && wait.delete(p));
-      await tick(0.88 + (0.02 * (total - wait.size)) / total);
-      if (wait.size) await new Promise((r) => setTimeout(r, 30));
-    }
+    await settle(new Map([...now].map((p) => [p, first.get(p)])), 0.88, 0.93);
+    return new Map([...first].filter(([p]) => !now.has(p)));
+  }
+  /**
+   * Wait for these shaders (each with an object that uses it) to be compiled, then draw each object alone into a tiny
+   * picture, so Safari builds what it needs to draw with it now and not mid-run. Drawing while others are still
+   * compiling was tried: each draw then waits behind the compiling, and the page froze for longer.
+   * Tells the page how far along it is, from `from` to `to`.
+   */
+  async function settle(programs, from, to) {
+    const todo = new Map(programs),
+      total = todo.size || 1,
+      all = [];
+    scene.traverse((o) => (o.isMesh || o.isPoints || o.isLine) && all.push(o));
     const tiny = new T.WebGLRenderTarget(4, 4, {
         type: T.HalfFloatType,
         samples: 2,
         depthTexture: new T.DepthTexture(4, 4),
       }),
-      keep = all.map((o) => [o, o.visible, o.frustumCulled]),
-      lifted = [],
-      list = [...new Set(first.values())],
       shadows = renderer.shadowMap.needsUpdate;
-    all.forEach((o) => (o.visible = false));
-    renderer.shadowMap.needsUpdate = false;
+    const half = from + (to - from) * 0.4;
+    while ([...todo.keys()].some((p) => !p.isReady())) {
+      const done = [...todo.keys()].filter((p) => p.isReady()).length;
+      await tick(from + ((half - from) * done) / total);
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    const list = [...new Set(todo.values())].filter(Boolean);
     let i = 0;
     while (i < list.length) {
+      const keep = all.map((o) => [o, o.visible, o.frustumCulled]),
+        lifted = [];
+      all.forEach((o) => (o.visible = false));
+      renderer.shadowMap.needsUpdate = false;
       // as many as fit in about 40 ms, so a phone that needs longer for each still answers in between
-      const from = performance.now();
+      const start = performance.now();
       do {
         const o = list[i++];
         for (let q = o.parent; q && q !== scene; q = q.parent)
@@ -5771,14 +5837,14 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
         renderer.setRenderTarget(tiny);
         renderer.render(scene, camera);
         o.visible = false;
-      } while (i < list.length && performance.now() - from < 40);
+      } while (i < list.length && performance.now() - start < 40);
       renderer.setRenderTarget(null);
-      await tick(0.9 + (0.03 * i) / list.length);
+      // groups first: a mesh can hold others, and keeps its own setting
+      lifted.forEach((q) => (q.visible = false));
+      keep.forEach(([o, v, c]) => ((o.visible = v), (o.frustumCulled = c)));
+      renderer.shadowMap.needsUpdate = shadows;
+      await tick(half + ((to - half) * i) / list.length);
     }
-    // groups first: a mesh can hold others, and keeps its own setting
-    lifted.forEach((q) => (q.visible = false));
-    keep.forEach(([o, v, c]) => ((o.visible = v), (o.frustumCulled = c)));
-    renderer.shadowMap.needsUpdate = shadows;
     tiny.dispose();
   }
   /** Draw the whole route once, tiny and unseen, so no shader compiles and no picture uploads in the middle of the run. */
@@ -5802,7 +5868,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     for (const [i, s] of spots.entries()) {
       for (const yaw of [0, Math.PI])
         frame(s, 0, 0.016, true, { yaw, pitch: 0 });
-      await tick(0.93 + (0.05 * i) / spots.length);
+      await tick(0.96 + (0.03 * i) / spots.length);
     }
     shadowShaders();
     ratio = full;
@@ -5858,7 +5924,11 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   }
   setNight(opt.night);
   if (!opt.ratio) {
-    await prepare();
+    // the first picture as soon as its own shaders are ready; the page shows it still while the rest get ready behind it
+    const later = await prepare(firstView());
+    frame(-LEAD, 0, 0.016, true);
+    opt.onShow?.();
+    await settle(later, 0.93, 0.96);
     await rehearse();
     fit();
     shade = 0;

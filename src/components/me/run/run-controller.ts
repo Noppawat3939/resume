@@ -335,6 +335,12 @@ export class RunController {
   private async build() {
     const { signal } = this.abort;
     const { canvas } = this.el;
+    // the first picture, held still over the canvas while the rest of the scene gets ready behind it
+    const still = document.createElement("canvas");
+    still.setAttribute("aria-hidden", "true");
+    still.className = "pointer-events-none absolute inset-0 h-full w-full";
+    still.style.opacity = "0";
+    canvas.after(still);
     try {
       this.events.onStatus("Loading the run");
       // files are the first part of the wait, building the scene is the rest
@@ -356,18 +362,36 @@ export class RunController {
         night: this.night,
         weekend: bangkokNow().weekend, // fewer cars on a Saturday or Sunday, read once when the scene is built
         onProgress: (part) => progress(0.4 + part * 0.6),
+        onShow: () => {
+          if (signal.aborted) return;
+          still.width = canvas.width;
+          still.height = canvas.height;
+          still.getContext("2d")?.drawImage(canvas, 0, 0);
+          still.style.transition = this.motion.matches
+            ? "none"
+            : "opacity 700ms";
+          still.style.opacity = "1";
+        },
       });
-      if (signal.aborted) return scene.dispose();
+      if (signal.aborted) {
+        still.remove();
+        return scene.dispose();
+      }
       scene.setNight(this.night);
       this.scene = scene;
       this.key = "";
       canvas.style.cursor = "grab";
-      canvas.style.transition = this.motion.matches ? "none" : "opacity 700ms";
+      // already in view as the still picture: the live one takes its place at once
+      const held = still.style.opacity === "1";
+      canvas.style.transition =
+        this.motion.matches || held ? "none" : "opacity 700ms";
       canvas.style.opacity = "1";
+      still.remove();
       this.el.load.textContent = "";
       this.events.onStatus("");
       this.events.onReady();
     } catch {
+      still.remove();
       if (signal.aborted) return;
       this.el.load.textContent = "";
       this.events.onStatus("Showing a still photo");
