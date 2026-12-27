@@ -75,7 +75,7 @@ m*=1.-step(0.,bd)*step(c.x,${f(OUT)})*step(abs(c.y-bz),bw+.15);
 float pz=${f(PLAZA.far)}+${f(mid(PLAZA.x1) - mouth(PLAZA.x1) - PLAZA.far)}*clamp((c.x-${f(PLAZA.x0)})/${f(PLAZA.x1 - PLAZA.x0)},0.,1.);m*=1.-step(0.,bd)*step(c.x,${f(PLAZA.x1 + 0.15)})*step(pz-.15,c.y)*step(c.y,${f(-JUNCTION)});}`;
 
 /**
- * The paving on both sides (and `extra` paths in the same concrete, all one draw), the bicycles and their racks, the lamps,
+ * The paving on both sides (and `extra` paths in the same concrete, all one draw), a station of shared bicycles, the lamps,
  * a bench, a bollard and a sign at the mouth of the path on the left, and stakes for young trees (put by the scene: "stake").
  */
 export function buildBranchPath({
@@ -87,7 +87,6 @@ export function buildBranchPath({
   W,
   join,
   bar,
-  steel,
   steelDark,
   extra = [],
 }) {
@@ -187,55 +186,110 @@ export function buildBranchPath({
     ),
   );
 
-  // three racks on the apron, two bicycles leaning in them, wheels to the track
+  // a station of the city's shared electric bicycles on the apron: six lime-green step-through bikes on their stands in a
+  // painted box, front wheels angled to the track, and the station's sign on a post (a plain panel: no name, logo or code)
+  const lime = std({ roughness: 0.5, metalness: 0.15 }),
+    green = std({ color: 0x1f5232, roughness: 0.6 }),
+    tyre = new T.TorusGeometry(0.32, 0.03, 6, 24),
+    rim = new T.TorusGeometry(0.29, 0.013, 4, 24),
+    // a mudguard over the top of a wheel, from just behind straight up round to just ahead
+    guard = (x) =>
+      new T.TorusGeometry(0.355, 0.03, 4, 12, 2.4)
+        .rotateZ(0.37)
+        .translate(x, 0.35, 0);
   pool(
-    "rack",
+    "ebikeK",
     join([
-      bar([-0.34, 0, 0], [-0.34, 0.74, 0], 0.045),
-      bar([0.34, 0, 0], [0.34, 0.74, 0], 0.045),
-      bar([-0.36, 0.74, 0], [0.36, 0.74, 0], 0.045),
-    ]),
-    steel,
-    { cast: true },
-  );
-  const wheel = new T.TorusGeometry(0.335, 0.022, 6, 26);
-  pool(
-    "bikeT",
-    join([
-      wheel.clone().translate(-0.53, 0.355, 0),
-      wheel.clone().translate(0.53, 0.355, 0),
-      bar([-0.2, 0.89, 0], [0.06, 0.89, 0], 0.11, 0.05),
-      bar([0.36, 0.98, -0.27], [0.36, 0.98, 0.27], 0.03),
+      tyre.clone().translate(-0.52, 0.35, 0),
+      tyre.clone().translate(0.52, 0.35, 0),
+      ...[-0.52, 0.52].map((x) =>
+        new T.CylinderGeometry(0.07, 0.07, 0.08, 10)
+          .rotateX(Math.PI / 2)
+          .translate(x, 0.35, 0),
+      ),
+      bar([0.33, 0.58, 0], [0.18, 0.39, 0], 0.09, 0.11), // battery on the down tube
+      bar([-0.2, 0.78, 0], [-0.23, 0.9, 0], 0.03), // seat post
+      bar([-0.34, 0.93, 0], [-0.08, 0.93, 0], 0.15, 0.07), // saddle
+      bar([0.33, 1.02, -0.29], [0.33, 1.02, 0.29], 0.03), // handlebar and grips
+      bar([-0.1, 0.3, 0.06], [-0.16, 0, 0.2], 0.022), // the stand
     ]),
     steelDark,
-    { cast: true },
+    { cast: true, far: 90 },
   );
-  const hub = (x) => [x, 0.355, 0];
   pool(
-    "bikeF",
+    "ebikeF",
     join([
-      bar([-0.05, 0.3, 0], [-0.17, 0.84, 0], 0.035),
-      bar([-0.15, 0.78, 0], [0.38, 0.8, 0], 0.035),
-      bar([-0.05, 0.3, 0], [0.42, 0.66, 0], 0.04),
-      bar([-0.05, 0.3, 0.03], hub(-0.53), 0.025),
-      bar([-0.15, 0.77, 0.03], hub(-0.53), 0.022),
-      bar([0.42, 0.68, 0], hub(0.53), 0.03),
-      bar([0.38, 0.8, 0], [0.36, 0.98, 0], 0.03),
-      bar([0.39, 0.82, 0], [0.42, 0.66, 0], 0.045),
+      rim.clone().translate(-0.52, 0.35, 0),
+      rim.clone().translate(0.52, 0.35, 0),
+      bar([0.41, 0.72, 0], [0.16, 0.33, 0], 0.055), // the low curved down tube, in two pieces
+      bar([0.17, 0.34, 0], [-0.08, 0.28, 0], 0.055),
+      bar([-0.08, 0.28, 0], [-0.2, 0.8, 0], 0.045), // seat tube
+      ...[-1, 1].flatMap((q) => [
+        bar([-0.08, 0.28, q * 0.04], [-0.52, 0.35, q * 0.05], 0.025), // chain stays
+        bar([-0.18, 0.72, q * 0.03], [-0.52, 0.35, q * 0.05], 0.022), // seat stays
+        bar([0.42, 0.68, q * 0.04], [0.52, 0.35, q * 0.05], 0.028), // fork
+      ]),
+      bar([0.43, 0.64, 0], [0.38, 0.88, 0], 0.06), // head tube
+      bar([0.38, 0.88, 0], [0.34, 1.02, 0], 0.035), // stem
     ]),
-    std({ roughness: 0.42, metalness: 0.35 }),
-    { cast: true },
+    lime,
+    { cast: true, far: 90 },
   );
-  [-267.6, -269.6, -271.6].forEach((z) =>
-    put("rack", W(4.45, Y, z, { ry: 0 })),
+  pool(
+    "ebikeG",
+    join([
+      new T.BoxGeometry(0.34, 0.24, 0.4).translate(0.6, 0.9, 0), // basket
+      bar([0.44, 0.8, 0], [0.5, 0.8, 0], 0.08, 0.04), // its bracket
+      guard(-0.52),
+      guard(0.52),
+      new T.BoxGeometry(0.025, 0.3, 0.22).translate(-0.62, 0.74, 0), // the shield behind the saddle
+      bar([-0.1, 0.33, 0.07], [-0.5, 0.36, 0.07], 0.02, 0.12), // chain guard
+    ]),
+    green,
+    { cast: true, far: 90 },
   );
-  [
-    [-268.0, "#2f6fb0", 0.05],
-    [-271.95, "#e5e2da", -0.06],
-  ].forEach(([z, c, r]) => {
-    const m = W(4.4, Y, z, { ry: Math.PI + r, rx: 0.05 });
-    put("bikeT", m);
-    put("bikeF", m, new T.Color(c));
+  // the sign's post and panel, and the lime parts of the station (a band on the panel, the box painted on the paving)
+  pool(
+    "ebikeP",
+    join([
+      new T.CylinderGeometry(0.04, 0.045, 2.3, 8).translate(1.25, 1.15, 3.55),
+      new T.BoxGeometry(0.05, 0.64, 0.46).translate(1.25, 2.02, 3.55),
+    ]),
+    steelDark,
+    { cast: true, far: 110 },
+  );
+  const line = (x0, z0, x1, z1) =>
+    new T.BoxGeometry(
+      Math.abs(x1 - x0) + 0.07,
+      0.008,
+      Math.abs(z1 - z0) + 0.07,
+    ).translate((x0 + x1) / 2, 0.004, (z0 + z1) / 2);
+  const bx = [-0.75, 0.75],
+    bz = [-3.3, 3.3];
+  pool(
+    "ebikeL",
+    join([
+      new T.BoxGeometry(0.014, 0.13, 0.46).translate(1.218, 2.2, 3.55),
+      line(bx[0], bz[0], bx[1], bz[0]),
+      line(bx[0], bz[1], bx[1], bz[1]),
+      line(bx[0], bz[0], bx[0], bz[1]),
+      line(bx[1], bz[0], bx[1], bz[1]),
+    ]),
+    lime,
+    { far: 110 },
+  );
+  const LIME = new T.Color("#8cc63f"),
+    station = W(4.55, Y, -269.1);
+  put("ebikeP", station);
+  put("ebikeL", station, LIME);
+  [0.03, -0.04, 0.02, 0.05, -0.02, 0.01].forEach((r, i) => {
+    const m = W(4.55, Y, -266.35 - i * 1.1, {
+      ry: Math.PI + 0.5 + r,
+      rx: 0.05,
+    });
+    put("ebikeK", m);
+    put("ebikeF", m, LIME);
+    put("ebikeG", m);
   });
   // lamps on the ahead side, their heads over the path; a bench on the near side, looking at it
   for (const x of [13, 37]) {
