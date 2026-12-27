@@ -15,6 +15,25 @@ import { Subtitle, TitleCard, button, heading } from "./ui";
 
 const LAST = STOPS_AT.length - 1;
 
+// the buttons at the bottom show words, and on a phone only a drawing
+const barButton = "!px-[18px] phone:!w-11 phone:!min-w-0 phone:!px-0";
+const BarIcon = ({ children }: { children: React.ReactNode }) => (
+  <svg
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="hidden phone:block"
+  >
+    {children}
+  </svg>
+);
+
 export default function BangkokRun() {
   const els = useRef<Partial<RunElements>>({});
   const run = useRef<RunController | null>(null);
@@ -75,6 +94,8 @@ export default function BangkokRun() {
 
   const toggleAuto = () => run.current?.toggleAuto();
   const toggleSound = () => music.current?.setOn(!sound);
+  const light = night ? "See day" : "See night";
+  const go = calm ? "Next stop" : auto ? "Stop" : "Auto-run";
   const playing = track ? `${track.title} by ${track.artist}` : "music";
 
   return (
@@ -312,42 +333,55 @@ export default function BangkokRun() {
                       : "See the run through my eyes"
                   }
                   onClick={() => run.current?.toggleEyes()}
-                  className={`${eyes ? button.white : button.small} max-md:w-11 max-md:!px-0 md:min-w-[100px] md:!px-[18px]`}
+                  className={`${eyes ? button.white : button.small} ${barButton} min-w-[100px]`}
                 >
-                  <span className="max-md:hidden">
+                  <span className="phone:hidden">
                     {eyes ? "Exit view" : "My view"}
                   </span>
-                  <svg
-                    width="24"
-                    height="24"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    className="md:hidden"
-                  >
+                  <BarIcon>
                     <circle cx="6.5" cy="13" r="4" />
                     <circle cx="17.5" cy="13" r="4" />
                     <path d="M10.5 12.4a2 2 0 0 1 3 0M2.5 12l1-4M21.5 12l-1-4" />
-                  </svg>
+                  </BarIcon>
                 </button>
               )}
               <button
                 type="button"
+                aria-label={light}
+                title={light}
                 onClick={() => run.current?.toggleNight()}
-                className={`${button.small} !px-2 max-md:text-[15px] max-[359px]:text-[13px] md:min-w-[84px] md:!px-[18px]`}
+                className={`${button.small} ${barButton} min-w-[84px]`}
               >
-                {night ? "See day" : "See night"}
+                <span className="phone:hidden">{light}</span>
+                <BarIcon>
+                  {night ? (
+                    <>
+                      <circle cx="12" cy="12" r="4" />
+                      <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />
+                    </>
+                  ) : (
+                    <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />
+                  )}
+                </BarIcon>
               </button>
               <button
                 type="button"
+                aria-label={go}
+                title={go}
                 aria-pressed={calm ? undefined : auto}
                 onClick={toggleAuto}
-                className={`${button.small} max-md:min-w-[72px] max-md:!px-2 max-md:text-[15px] max-[359px]:text-[13px] md:min-w-[108px]`}
+                className={`${button.small} ${barButton} min-w-[108px]`}
               >
-                {calm ? "Next stop" : auto ? "Stop" : "Auto-run"}
+                <span className="phone:hidden">{go}</span>
+                <BarIcon>
+                  {calm ? (
+                    <path d="M6 5l9 7-9 7zM18 5v14" />
+                  ) : auto ? (
+                    <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" />
+                  ) : (
+                    <path d="M8 5l11 7-11 7z" />
+                  )}
+                </BarIcon>
               </button>
             </div>
           </div>
