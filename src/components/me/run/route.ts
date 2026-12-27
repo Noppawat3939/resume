@@ -43,6 +43,13 @@ const height = (m: number) =>
 /** Is metre m on the steps down to the lake? */
 export const onSteps = (m: number) => m > TIP + STEPS[0] && m < TIP + STEPS[1];
 
+/** Is metre m on a deck in the air: the footbridge, the S bridge, the Green Bridge, or the skywalk and the steps off it? */
+export const onDeck = (m: number) =>
+  (m > 4 && m < 98) ||
+  (m > 106 && m < 200) ||
+  (m > 224 && m < 436) ||
+  (m > 558 && m < TIP + STEPS[1]);
+
 export const grade = (s: number) =>
   onSteps(s) ? -0.1 : height(s + 0.5) - height(s - 0.5);
 

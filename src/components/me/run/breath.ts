@@ -3,6 +3,7 @@
 // around half a minute to settle after stopping. That sets how fast, how deep and how loud the breathing is, and running
 // breaths start as a foot lands, the way runners fall into step. Breaths go on the audio clock slightly ahead of time, so
 // a slow frame never makes one stutter.
+import { Clip } from "~/components/me/run/clip";
 
 const FILE = new URL("../../../assets/breath/breath.m4a", import.meta.url);
 
@@ -86,12 +87,7 @@ export const effortOf = (speed: number, slope: number) => {
   return clamp((pace / 6) ** 1.3 + (climb > 0 ? 3 : 1.5) * climb, 0.12, 1);
 };
 
-export class Breath {
-  private ctx: AudioContext | null = null;
-  private out: GainNode | null = null;
-  private sound: AudioBuffer | null = null;
-  private loading: Promise<void> | null = null;
-  private on = false;
+export class Breath extends Clip {
   private effort = 0;
   private kind: Kind = "rest";
   private way: Way = "in"; // what comes next
@@ -99,35 +95,9 @@ export class Breath {
   private began = -9; // when the last breath in started
   private cycle = 3.75; // seconds the breath being taken lasts, in and out
   private last: [number, number] | null = null;
-  private sleep: ReturnType<typeof setTimeout> | undefined;
-  private abort = new AbortController();
 
-  /** onFail: the sound did not load or this browser cannot play it */
-  constructor(private onFail: () => void) {
-    // a hidden tab goes quiet, and picks up again when it comes back
-    document.addEventListener(
-      "visibilitychange",
-      () => {
-        if (document.hidden) this.ctx?.suspend().catch(() => {});
-        else if (this.on) this.ctx?.resume().catch(() => {});
-      },
-      { signal: this.abort.signal },
-    );
-  }
-
-  /** Turn it on or off. Call it from a click or a key press: browsers only let sound start from one. */
-  setOn(on: boolean) {
-    if (on === this.on) return;
-    this.on = on;
-    clearTimeout(this.sleep);
-    if (on) {
-      if (!this.start()) return this.fail();
-      this.fade(1, 0.3);
-      return;
-    }
-    this.fade(0, 0.25);
-    // let the fade finish, then stop the audio clock so it costs nothing
-    this.sleep = setTimeout(() => this.ctx?.suspend().catch(() => {}), 400);
+  constructor(onFail: () => void) {
+    super(FILE, onFail);
   }
 
   /** Every frame: speed in m/s, slope as a fraction, dt in seconds, and the feet when they are running. */
@@ -136,8 +106,8 @@ export class Breath {
     this.effort +=
       (want - this.effort) *
       (1 - Math.exp(-dt / (want > this.effort ? 5 : 12)));
-    const { ctx } = this;
-    if (!this.on || !this.sound || ctx?.state !== "running") return;
+    const ctx = this.clock;
+    if (!ctx) return;
     const now = ctx.currentTime;
     // after a pause of any kind, start afresh and never catch up
     if (this.free < now - 5) this.free = now;
@@ -160,58 +130,8 @@ export class Breath {
     this.breathe(at, steps);
   }
 
-  destroy() {
-    this.abort.abort();
-    clearTimeout(this.sleep);
-    this.on = false;
-    this.ctx?.close().catch(() => {});
-    this.ctx = null;
-  }
-
   private pace() {
     return 60 / breathsPerMinute(this.effort);
-  }
-
-  private start() {
-    if (!this.ctx) {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!Ctx) return false;
-      this.ctx = new Ctx();
-      this.out = this.ctx.createGain();
-      this.out.gain.value = 0;
-      this.out.connect(this.ctx.destination);
-    }
-    this.ctx.resume().catch(() => {});
-    this.loading ??= this.load(this.ctx);
-    return true;
-  }
-
-  private async load(ctx: AudioContext) {
-    try {
-      const res = await fetch(FILE, { signal: this.abort.signal });
-      if (!res.ok) throw new Error(`${res.status}`);
-      this.sound = await ctx.decodeAudioData(await res.arrayBuffer());
-    } catch {
-      this.loading = null; // the next press tries again
-      if (!this.abort.signal.aborted) this.fail();
-    }
-  }
-
-  private fail() {
-    this.on = false;
-    this.onFail();
-  }
-
-  private fade(to: number, seconds: number) {
-    const { ctx, out } = this;
-    if (!ctx || !out) return;
-    const t = ctx.currentTime;
-    out.gain.cancelScheduledValues(t);
-    out.gain.setValueAtTime(out.gain.value, t);
-    out.gain.linearRampToValueAtTime(to, t + seconds);
   }
 
   /** One half breath, in or out, starting at `at`. */

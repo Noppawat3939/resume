@@ -1,4 +1,5 @@
 import { Breath } from "~/components/me/run/breath";
+import { Footsteps } from "~/components/me/run/footsteps";
 import type { Finish } from "./finish-card";
 import type { Look, RunScene } from "./scene/scene";
 import {
@@ -13,6 +14,7 @@ import {
   metresToPixels,
   nearestStop,
   offStop,
+  onDeck,
   onSteps,
   pixelsToMetres,
 } from "./route";
@@ -34,6 +36,8 @@ export type RunEvents = {
   onEyes(eyes: boolean): void;
   /** whether the breathing is on; it is only heard through the runner's own eyes */
   onBreath(on: boolean): void;
+  /** whether the footsteps are heard */
+  onFeet(on: boolean): void;
   /** the summary at the finish: shown, fading, or gone (null) */
   onFinish(finish: Finish | null): void;
   /** the lap after the finish has been run to its end, or left again */
@@ -85,6 +89,12 @@ export class RunController {
   private breath = new Breath(() => {
     this.breathing = false;
     this.events.onBreath(false);
+  });
+  // wanted from behind, and through the runner's own eyes, where they come with the breathing
+  private stepping = { behind: false, eyes: true };
+  private feet = new Footsteps(() => {
+    this.stepping = { behind: false, eyes: false };
+    this.events.onFeet(false);
   });
   private light: boolean | null = null; // what the clock last said
 
@@ -160,6 +170,7 @@ export class RunController {
     this.scene?.dispose();
     this.scene = null;
     this.breath.destroy();
+    this.feet.destroy();
   }
 
   // ---- scroll
@@ -285,6 +296,7 @@ export class RunController {
     this.key = "";
     this.breath.setOn(this.eyes && this.breathing);
     this.events.onEyes(this.eyes);
+    this.hearFeet();
   }
 
   /** Mute the breathing without leaving the runner's eyes. */
@@ -292,6 +304,24 @@ export class RunController {
     this.breathing = !this.breathing;
     this.events.onBreath(this.breathing);
     this.breath.setOn(this.eyes && this.breathing);
+  }
+
+  /** Footsteps on or off for the view that is shown. Call it from a click. */
+  toggleFeet() {
+    const view = this.eyes ? "eyes" : "behind";
+    this.stepping[view] = !this.stepping[view];
+    this.hearFeet();
+  }
+
+  /** Softer footsteps while music plays. */
+  hushFeet(quiet: boolean) {
+    this.feet.hush(quiet);
+  }
+
+  private hearFeet() {
+    const on = this.stepping[this.eyes ? "eyes" : "behind"];
+    this.events.onFeet(on);
+    this.feet.setOn(on); // last: it reports back if it cannot play
   }
 
   // ---- light
@@ -625,12 +655,9 @@ export class RunController {
     this.track(dt, now, was, still);
     // a jump to a stop is not running, and with reduced motion the runner steps rather than runs
     const runs = !still && this.jumpTo === null;
-    this.breath.update(
-      runs ? this.speed : 0,
-      grade(this.pos),
-      dt,
-      runs ? (this.scene?.steps() ?? null) : null,
-    );
+    const steps = runs ? (this.scene?.steps() ?? null) : null;
+    this.breath.update(runs ? this.speed : 0, grade(this.pos), dt, steps);
+    this.feet.update(this.speed, onDeck(this.pos), steps);
 
     const key = [
       this.cover(now),

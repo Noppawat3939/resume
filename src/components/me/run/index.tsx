@@ -24,6 +24,7 @@ export default function BangkokRun() {
   const [ready, setReady] = useState(false);
   const [eyes, setEyes] = useState(false); // through the runner's own eyes
   const [breath, setBreath] = useState(true); // heard only while `eyes`
+  const [feet, setFeet] = useState(false); // the footsteps
   const loading = status === "Loading the run";
   const [calm, setCalm] = useState(false);
   const [lapped, setLapped] = useState(false); // at the end of the lap round the plaza
@@ -47,6 +48,7 @@ export default function BangkokRun() {
       onReady: () => setReady(true),
       onEyes: setEyes,
       onBreath: setBreath,
+      onFeet: setFeet,
       onFinish: setFinish,
       onLapped: setLapped,
     });
@@ -67,6 +69,9 @@ export default function BangkokRun() {
 
   // music steps back while the breathing is heard
   useEffect(() => music.current?.hush(eyes && breath), [eyes, breath]);
+
+  // and the footsteps step back while music plays
+  useEffect(() => run.current?.hushFeet(sound), [sound]);
 
   const toggleAuto = () => run.current?.toggleAuto();
   const toggleSound = () => music.current?.setOn(!sound);
@@ -171,11 +176,11 @@ export default function BangkokRun() {
             />
           </main>
 
-          <header className="pointer-events-none absolute inset-x-0 top-3 flex items-center justify-between gap-3 px-[clamp(16px,3.1vw,40px)]">
+          <header className="pointer-events-none absolute inset-x-0 top-3 flex items-center justify-between gap-2 px-[clamp(16px,3.1vw,40px)]">
             <strong className="block min-w-0 truncate leading-[44px] font-semibold [text-shadow:0_1px_8px_rgba(0,0,0,.7)]">
               Noppawat C.
             </strong>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 md:gap-2">
               {eyes && (
                 <button
                   type="button"
@@ -197,6 +202,31 @@ export default function BangkokRun() {
                   >
                     <path d="M3 8h9a2.5 2.5 0 1 0-2.4-3.2M3 12h14.5a3 3 0 1 1-2.8 4M3 16h7a2.2 2.2 0 1 1-2.1 2.9" />
                     {!breath && <path d="M4 3l16 18" />}
+                  </svg>
+                </button>
+              )}
+              {ready && !calm && (
+                <button
+                  type="button"
+                  aria-pressed={feet}
+                  aria-label="Footsteps"
+                  title={feet ? "Mute the footsteps" : "Hear the footsteps"}
+                  onClick={() => run.current?.toggleFeet()}
+                  className={`${button.dark} pointer-events-auto w-11 !px-0`}
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 8.5c1.6 1.2 3.6 1 4.8-1.5l5.4 5c1 .9 2.3 1.3 3.6 1.5 2.4.3 4.2 1.3 4.2 4.5H3zM3 15h18M10.5 9.5l-1.5 1.5M13 11.8l-1.5 1.5" />
+                    {!feet && <path d="M4 3l16 18" />}
                   </svg>
                 </button>
               )}
@@ -231,9 +261,10 @@ export default function BangkokRun() {
               <button
                 type="button"
                 onClick={() => run.current?.goTo(LAST)}
-                className={`${button.white} pointer-events-auto`}
+                aria-label="Email me"
+                className={`${button.white} pointer-events-auto max-md:!px-3`}
               >
-                Email me
+                Email<span className="max-md:hidden">&nbsp;me</span>
               </button>
             </div>
           </header>
