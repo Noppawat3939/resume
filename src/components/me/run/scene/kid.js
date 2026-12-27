@@ -1,5 +1,5 @@
-// A boy and his toy space ranger, now and then: on some visits he is somewhere in Benjakitti, on others nowhere. He runs about on the
-// lawn holding it up to fly, sits on a bench by the track and flies it round in front of him, lies on the grass flying it over his face,
+// A boy and his toy knight, now and then: on some visits he is somewhere in Benjakitti, on others nowhere. He runs about on the lawn
+// holding it up, sits on a bench by the track and has it fight the air in front of him, lies on the grass holding it up over his face,
 // or sits on the plaza by the fountain at the end of the lap. One Rocketbox child (MIT), posed from the crowd's clips and from limb
 // directions worked out once; the toy is built here from simple shapes, so it is nothing like any toy you can buy.
 import * as T from "three";
@@ -38,7 +38,7 @@ const NEXT = {
 };
 const both = (x, y, z) => ({ L: [x, y, z], R: [-x, y, z] });
 const POSES = {
-  // on a bench: thighs along the seat, calves hanging; the left hand on the seat, the right flying the toy (two ends of its swoop)
+  // on a bench: thighs along the seat, calves hanging; the left hand on the seat, the right swinging the toy (two ends of its swing)
   bench: {
     Spine: [0, 1, 0.06],
     Neck: [0, 1, 0.18],
@@ -72,7 +72,7 @@ const POSES = {
     R_UpperArm: [-0.05, 0.45, 0.88],
     R_Forearm: [0.6, 0.4, 0.68],
   },
-  // cross-legged on the plaza, flying the toy high over his head
+  // cross-legged on the plaza, holding the toy high over his head
   floor: {
     Spine: [0, 1, 0.1],
     Neck: [0, 0.96, 0.28],
@@ -88,17 +88,22 @@ const POSES = {
   runB: { R_UpperArm: [-0.1, 0.62, 0.78], R_Forearm: [0.15, 0.85, 0.5] },
 };
 
-/** The toy, 30 cm tall before it is scaled, standing up along +y and facing +z: white armour, orange and sky blue trim, a dark visor under a clear dome. */
+/**
+ * The toy, 30 cm tall before it is scaled, standing up along +y and facing +z: a knight in gloss black armour with silver edges, a
+ * helmet with a crest and a glowing red slit to see through, and a sword with a glowing red blade held up in its right hand.
+ */
 function toy(std) {
-  const WHITE = "#f1f0ea",
-    ORANGE = "#ff7a1a",
-    BLUE = "#3d9be0",
-    DARK = "#1c2740",
-    GREY = "#9aa1a8";
-  const parts = [],
-    paint = (g, c, x = 0, y = 0, z = 0, r = [0, 0, 0]) => {
+  const BLACK = "#16181c",
+    COAL = "#2a2d33",
+    SILVER = "#b9bec4";
+  const parts = { solid: [], eyes: [], blade: [] },
+    paint = (to, g, c, x = 0, y = 0, z = 0, r = [0, 0, 0], k = [1, 1, 1]) => {
       g = g.toNonIndexed();
-      g.rotateX(r[0]).rotateY(r[1]).rotateZ(r[2]).translate(x, y, z);
+      g.scale(...k)
+        .rotateX(r[0])
+        .rotateY(r[1])
+        .rotateZ(r[2])
+        .translate(x, y, z);
       const col = new T.Color(c),
         n = g.attributes.position.count;
       g.setAttribute(
@@ -109,56 +114,56 @@ function toy(std) {
         ),
       );
       g.deleteAttribute("uv");
-      parts.push(g);
+      parts[to].push(g);
     };
   const box = (w, h, d) => new T.BoxGeometry(w, h, d),
     cap = (r, l) => new T.CapsuleGeometry(r, l, 3, 8),
-    ball = (r) => new T.SphereGeometry(r, 12, 8);
-  for (const s of [-1, 1]) {
-    paint(cap(0.019, 0.07), WHITE, s * 0.026, 0.075, 0); // legs
-    paint(box(0.044, 0.03, 0.06), ORANGE, s * 0.026, 0.015, 0.008); // boots
-    paint(cap(0.016, 0.06), WHITE, s * 0.07, 0.175, 0, [0, 0, s * 0.35]); // arms
-    paint(ball(0.02), ORANGE, s * 0.085, 0.13, 0); // gloves
-    // wings off the back, spread wide, with an orange tip
-    paint(box(0.12, 0.012, 0.045), WHITE, s * 0.095, 0.205, -0.045, [
-      0,
-      0,
-      s * 0.18,
-    ]);
-    paint(box(0.03, 0.014, 0.047), ORANGE, s * 0.16, 0.217, -0.045, [
-      0,
-      0,
-      s * 0.18,
-    ]);
+    ball = (r) => new T.SphereGeometry(r, 12, 8),
+    rod = (r, l) => new T.CylinderGeometry(r, r, l, 10);
+  const s = "solid";
+  for (const q of [-1, 1]) {
+    paint(s, cap(0.02, 0.07), BLACK, q * 0.026, 0.075, 0); // legs
+    paint(s, box(0.046, 0.032, 0.062), COAL, q * 0.026, 0.016, 0.008); // boots
+    paint(s, ball(0.014), SILVER, q * 0.026, 0.085, 0.017); // knees
+    paint(s, ball(0.032), BLACK, q * 0.06, 0.222, 0, [0, 0, 0], [1, 0.75, 1]); // shoulder plates
+    paint(s, box(0.03, 0.022, 0.022), SILVER, q * 0.08, 0.136, 0); // cuffs
   }
-  paint(box(0.075, 0.04, 0.05), GREY, 0, 0.125, 0); // hips
-  paint(box(0.1, 0.085, 0.07), WHITE, 0, 0.185, 0); // chest
-  paint(box(0.06, 0.04, 0.012), BLUE, 0, 0.195, 0.038); // chest plate
-  paint(ball(0.008), ORANGE, 0.015, 0.195, 0.045);
-  paint(box(0.07, 0.07, 0.03), WHITE, 0, 0.19, -0.045); // pack
-  paint(cap(0.03, 0.012), DARK, 0, 0.255, 0.004); // the visor in the helmet
-  paint(new T.TorusGeometry(0.038, 0.007, 6, 16), BLUE, 0, 0.232, 0, [
-    Math.PI / 2,
-    0,
-    0,
-  ]); // collar
-  const solid = new T.Mesh(
-    mergeGeometries(parts),
-    std({ vertexColors: true, roughness: 0.38 }),
+  // the left arm down at its side, the right raised to hold the sword up
+  paint(s, cap(0.016, 0.06), BLACK, 0.068, 0.17, 0, [0, 0, 0.15]);
+  paint(s, cap(0.016, 0.06), BLACK, -0.072, 0.215, 0.03, [-1.1, 0, -0.35]);
+  paint(s, ball(0.019), COAL, -0.085, 0.24, 0.075); // its gauntlet
+  paint(s, box(0.078, 0.042, 0.052), COAL, 0, 0.125, 0); // hips
+  paint(s, box(0.084, 0.012, 0.056), SILVER, 0, 0.148, 0); // belt
+  paint(s, box(0.1, 0.085, 0.068), BLACK, 0, 0.192, 0); // chest
+  paint(s, box(0.05, 0.05, 0.01), COAL, 0, 0.196, 0.036); // breastplate
+  paint(s, box(0.054, 0.006, 0.012), SILVER, 0, 0.222, 0.037);
+  // the helmet: a rounded box with a slit across it and a crest from front to back
+  paint(s, cap(0.033, 0.022), BLACK, 0, 0.268, 0, [0, 0, 0], [1, 1, 1.05]);
+  paint(s, box(0.006, 0.026, 0.07), SILVER, 0, 0.307, -0.004);
+  paint(s, box(0.07, 0.006, 0.01), SILVER, 0, 0.259, 0.031);
+  paint("eyes", box(0.044, 0.007, 0.006), "#fff", 0, 0.272, 0.034);
+  // the sword: a silver hilt in the raised hand, the blade going up from it
+  paint(s, rod(0.006, 0.04), SILVER, -0.085, 0.255, 0.075);
+  paint("blade", rod(0.006, 0.17), "#fff", -0.085, 0.36, 0.075);
+  const g = new T.Group(),
+    mesh = (list, mat) => {
+      const m = new T.Mesh(mergeGeometries(list), mat);
+      g.add(m);
+      return m;
+    };
+  mesh(
+    parts.solid,
+    std({ vertexColors: true, roughness: 0.22, metalness: 0.35 }),
+  ).castShadow = true;
+  // both glow the same at night and by day, as a toy's lights do
+  mesh(
+    parts.eyes,
+    std({ color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 2 }),
   );
-  const dome = new T.Mesh(
-    new T.SphereGeometry(0.045, 16, 12).translate(0, 0.257, 0),
-    std({
-      color: 0xdff1ff,
-      roughness: 0.05,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-    }),
+  mesh(
+    parts.blade,
+    std({ color: 0xffb3a8, emissive: 0xff2414, emissiveIntensity: 2.4 }),
   );
-  const g = new T.Group();
-  g.add(solid, dome);
-  solid.castShadow = true;
   return g;
 }
 
@@ -251,7 +256,7 @@ export async function buildKid({ load, tex, std, clips, scene, lakeside }) {
     run = null,
     held = 1; // how far up the toy is held, while running
   const flier = toy(std);
-  flier.scale.setScalar(0.85); // 25 cm
+  flier.scale.setScalar(0.85); // 25 cm, sword and all
   scene.add(rig, flier);
 
   // ---- where he is, and what moves
@@ -265,7 +270,7 @@ export async function buildKid({ load, tex, std, clips, scene, lakeside }) {
     rig.position.copy(p).sub(a);
   };
   if (where === 1) {
-    // running round a patch of lawn, the toy held up and flying
+    // running round a patch of lawn, the toy held up
     const [cx, cz] = rand(RUNS);
     const c = clips.m_run2.clone();
     const k =
@@ -326,11 +331,12 @@ export async function buildKid({ load, tex, std, clips, scene, lakeside }) {
   }
   if (body) set(body);
 
-  // ---- the toy follows his right hand, nose first along the way it moves
+  // ---- the toy follows his right hand, standing up and turned the way it moves, leaning into it
   const was = new T.Vector3(),
     way = new T.Vector3(0, 0, 1),
     look = new T.Matrix4(),
-    down = new T.Vector3(),
+    upright = new T.Vector3(),
+    ahead = new T.Vector3(),
     side = new T.Vector3(),
     fwd = new T.Vector3();
   const fly = (dt) => {
@@ -350,12 +356,16 @@ export async function buildKid({ load, tex, std, clips, scene, lakeside }) {
       way.lerp(b, 1 - Math.exp(-dt * 6)).normalize();
     }
     was.copy(a);
-    // flying: head first along the way, its front to the ground
-    down.set(0, -1, 0).addScaledVector(way, way.y);
-    if (down.lengthSq() < 1e-4) down.copy(fwd);
-    down.normalize();
-    side.crossVectors(way, down);
-    flier.quaternion.setFromRotationMatrix(look.makeBasis(side, way, down));
+    // facing the way it goes across the ground, and leaning a little that way
+    ahead.set(way.x, 0, way.z);
+    if (ahead.lengthSq() < 1e-4) ahead.set(fwd.x, 0, fwd.z);
+    ahead.normalize();
+    upright.set(0, 1, 0).addScaledVector(way, 0.35).normalize();
+    side.crossVectors(upright, ahead).normalize();
+    ahead.crossVectors(side, upright);
+    flier.quaternion.setFromRotationMatrix(
+      look.makeBasis(side, upright, ahead),
+    );
     flier.position.copy(a);
   };
 
@@ -393,7 +403,7 @@ export async function buildKid({ load, tex, std, clips, scene, lakeside }) {
         held = 0.5 + 0.5 * Math.sin(t * 1.7);
         mix(arm[0], arm[1], held);
       } else {
-        // the toy swoops between the two ends of its flight, never in step with anything else
+        // the toy swings between the two ends of its move, never in step with anything else
         const w = 0.5 + 0.5 * Math.sin(t * 1.25) * Math.cos(t * 0.37);
         mix(arm[0], arm[1], w);
         if (legs) mix(legs[0], legs[1], 0.5 + 0.5 * Math.sin(t * 3.4));
