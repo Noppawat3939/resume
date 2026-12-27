@@ -5,6 +5,7 @@ import * as T from "three";
 import { FROM, LEAD, at, dy, half, offPath, ss } from "./path.js";
 import { buildDogPark } from "./dogpark.js";
 import { buildWireless, wirelessRoad } from "./wireless.js";
+import { buildLumphini, flyTop, underFly } from "./lumphini.js";
 
 const [OX, OZ] = (([x, z]) => [x, z + 100])(at(100 - LEAD));
 const END = FROM + LEAD;
@@ -17,7 +18,12 @@ const POND = [12, 128, 40, 17.5]; // middle and half size of the pond
 
 /** Roads in the scene's own s, with their lanes on each side of the median. oldLot: the cars of the car park that is now the dog park. */
 export const FRONT_ROADS = [
-  { s: RAMA - OZ, lanes: [3.15, 6.65, 9.6] },
+  {
+    s: RAMA - OZ,
+    lanes: [3.15, 6.65, 9.6],
+    // the inside lanes run up over the Thai-Belgian flyover: how high, at world x
+    rise: (x) => flyTop(x - OX),
+  },
   {
     ...wirelessRoad(CROSS_X, WIRE - OZ),
     oldLot: [
@@ -897,6 +903,7 @@ export function buildFront({
     for (let x = 14; x < 400; x += 30)
       both.forEach((q) => {
         if (i && near(q * x, n) < 9) return;
+        if (!i && underFly(q * x)) return;
         put("roadPole", G(q * x, 0.6, n));
         put("roadLamp", G(q * x, 0.6, n));
       });
@@ -1107,6 +1114,9 @@ export function buildFront({
     mats: { steel, steelDark, lawn, pave },
     random: { rr, R, pick },
   });
+
+  // the landmarks round the junction outside the MRT; they draw nothing from the random sequence
+  buildLumphini({ OX, OZ, RAMA, pools, put, plain, std, W });
 
   // the dog park, last: what it draws from the random sequence changes nothing else
   buildDogPark({
