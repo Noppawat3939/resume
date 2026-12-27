@@ -234,6 +234,19 @@ const FILES: Record<string, URL> = {
     "../../../../assets/bangkok-run/wide_w.jpg",
     import.meta.url,
   ),
+  "kid.glb": new URL("../../../../assets/bangkok-run/kid.glb", import.meta.url),
+  "kid_body.jpg": new URL(
+    "../../../../assets/bangkok-run/kid_body.jpg",
+    import.meta.url,
+  ),
+  "kid_bodyn.jpg": new URL(
+    "../../../../assets/bangkok-run/kid_bodyn.jpg",
+    import.meta.url,
+  ),
+  "kid_head.jpg": new URL(
+    "../../../../assets/bangkok-run/kid_head.jpg",
+    import.meta.url,
+  ),
   "win.jpg": new URL("../../../../assets/bangkok-run/win.jpg", import.meta.url),
 };
 

@@ -19,6 +19,7 @@ import { TIP, buildLake } from "./lake.js";
 import { STEPS, lapAt } from "./lap.js";
 import { buildResting } from "./resting.js";
 import { buildDogs } from "./dogs.js";
+import { buildKid } from "./kid.js";
 import { buildMonitors } from "./monitor.js";
 import {
   BRANCH_MASK,
@@ -4613,6 +4614,16 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     SETS,
     clips,
   });
+  // now and then a boy with his toy, somewhere in Benjakitti
+  const kid = await buildKid({
+    load: async () =>
+      (await loader.parseAsync(bytes(A["kid.glb"]).buffer, "")).scene,
+    tex,
+    std,
+    clips,
+    scene,
+    lakeside,
+  });
   await tick(0.88);
 
   // ---- sky
@@ -5198,6 +5209,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
     );
     near.length = 0;
     dogs.update(s, dt, still, camera);
+    kid.update(camera, dt, still);
     const bits = mon.update(
       s,
       v,
@@ -5890,6 +5902,7 @@ vec3 kit(vec3 c){vec3 p=vKit;float ax=abs(p.x),z=p.z,fr=step(p.y,3.);
   state.monitors = mon;
   state.branch = branch;
   state.dogs = dogs;
+  state.kid = kid;
   return {
     // outside this file metres count from the MRT exit
     frame: (m, ...rest) => frame(m - LEAD, ...rest),
