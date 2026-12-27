@@ -363,9 +363,6 @@ export async function createGreenMile(canvas, A, opt = {}) {
     tank: 260,
     benchW: 120,
     benchF: 120,
-    rack: 110,
-    bikeT: 90,
-    bikeF: 90,
     bin: 140,
     egret: 170,
     egretD: 80,
@@ -3892,7 +3889,6 @@ export async function createGreenMile(canvas, A, opt = {}) {
       W,
       join,
       bar,
-      steel,
       steelDark,
       extra: [crossPath()], // the footpath over the second crossing, in the same concrete
     });
